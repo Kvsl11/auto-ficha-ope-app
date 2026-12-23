@@ -1,0 +1,597 @@
+"""Robô que preenche as fichas do operador no portal.
+
+Roda em uma thread própria e nunca toca na interface: tudo o que a tela precisa
+saber sai por `ao_evento(tipo, valor)`.
+"""
+
+import logging
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+from dataclasses import dataclass, replace
+
+from selenium.common.exceptions import (
+    NoSuchElementException,
+    NoSuchWindowException,
+    StaleElementReferenceException,
+    TimeoutException,
+    WebDriverException,
+)
+from selenium.webdriver.common.by import By
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.ui import WebDriverWait
+
+from . import config
+
+log = logging.getLogger(__name__)
+
+# Estados
+OCIOSO = "ocioso"
+ABRINDO = "abrindo"
+EXECUTANDO = "executando"
+PAUSADO = "pausado"
+AGUARDANDO = "aguardando"
+PARANDO = "parando"
+
+# Modos
+ZERADAS = "zeradas"  # usa os valores digitados na tela
+PARCIAIS = "parciais"  # copia os valores das linhas vizinhas
+
+# Endereços dos elementos no portal
+X_USUARIO = "/html/body/div[1]/div/div/div/div/form/fieldset/section[1]/label[2]/input"
+X_SENHA = "/html/body/div[1]/div/div/div/div/form/fieldset/section[2]/label[2]/input"
+X_LOGIN = "/html/body/div[1]/div/div/div/div/form/footer/button"
+X_FERRAMENTAS = '//*[@id="left-panel"]/div/nav/ul/li[10]/a'
+X_FICHA_OPERADOR = '//*[@id="left-panel"]/div/nav/ul/li[10]/ul/li[1]/a'
+X_INSERIR = '//*[@id="maintable"]/tbody/tr[1]/td[12]/button'
+X_TABELA = "/html/body/div[1]/div/div/div/div[3]/div[1]/table/tbody"
+X_SELECIONAR_TODAS = (
+    "/html/body/div[1]/div/div/div/div[3]/div[1]/table/thead/tr/th[1]/label"
+)
+X_SELECIONAR_LINHA = ".//input[@type='checkbox']"
+X_CAMPOS = ('//*[@id="fazenda"]', '//*[@id="zona"]', '//*[@id="talhao"]')
+X_ALTERAR = "/html/body/div[1]/div/div/div/div[2]/form/div/div[3]/button"
+X_SALVAR = "/html/body/div[1]/div/div/div/div[3]/div[2]/button[2]"
+X_ABA = "/html/body/div[1]/div/div/div/div[3]/div[1]/nav/span/ul/li[3]/a"
+CSS_ANIMACAO = "div.router-animation-container"
+
+NOMES = ("Fazenda", "Zona", "Talhão")
+COLUNAS = (4, 5, 6)
+
+
+class Cancelado(Exception):
+    """O usuário pediu para parar."""
+
+
+class FalhaLogin(Exception):
+    pass
+
+
+class FalhaFicha(Exception):
+    """Algo na ficha não pôde ser feito; o usuário decide se tenta de novo."""
+
+
+@dataclass(frozen=True)
+class Dados:
+    usuario: str = ""
+    senha: str = ""
+    modo: str = ZERADAS
+    fazenda: str = ""
+    zona: str = ""
+    talhao: str = ""
+    tela_cheia: bool = True
+
+    @property
+    def valores(self):
+        return (self.fazenda, self.zona, self.talhao)
+
+
+def validar(dados):
+    """Devolve a mensagem do primeiro problema, ou None se estiver tudo certo."""
+    if not dados.usuario or not dados.senha:
+        return "Informe o usuário e a senha do portal."
+    return validar_valores(dados)
+
+
+def validar_valores(dados):
+    for nome, valor in zip(NOMES, dados.valores):
+        if valor and not re.fullmatch(r"[0-9]+", valor):
+            return f"{nome} deve conter apenas números."
+    if dados.modo == ZERADAS and not any(dados.valores):
+        return (
+            "No modo Zeradas, preencha pelo menos um campo entre "
+            "Fazenda, Zona e Talhão."
+        )
+    return None
+
+
+def ler_numero(texto):
+    """Converte o texto da célula; None se vazia ou não numérica."""
+    texto = re.sub(r"\s+", "", texto or "")
+    if "," in texto and "." not in texto:
+        texto = texto.replace(",", ".")
+    try:
+        return float(texto)
+    except ValueError:
+        return None
+
+
+def vizinho_preenchido(valores, atual):
+    """Valor > 0 mais próximo: primeiro para cima, depois para baixo."""
+    for i in [*range(atual - 1, -1, -1), *range(atual + 1, len(valores))]:
+        if valores[i] is not None and valores[i] > 0:
+            return valores[i]
+    return None
+
+
+class Automacao:
+    def __init__(self, ao_evento, url=config.URL_PORTAL, criar_driver=None):
+        self._ao_evento = ao_evento
+        self._url = url
+        self._criar_driver = criar_driver or abrir_chrome
+        self._dados = Dados()
+        self._driver = None
+        self._thread = None
+        self._parar = threading.Event()
+        self._liberado = threading.Event()  # desligado = pausado
+        self.estado = OCIOSO
+        self.fichas = 0
+        self.linhas = 0
+
+    # ---- comandos chamados pela interface ----
+
+    @property
+    def ativo(self):
+        return self._thread is not None and self._thread.is_alive()
+
+    def iniciar(self, dados):
+        if self.ativo:
+            return
+        self._dados = dados
+        self._parar.clear()
+        self._liberado.set()
+        self.fichas = self.linhas = 0
+        self._contadores()
+        self._mudar_estado(ABRINDO)
+        self._thread = threading.Thread(target=self._executar, daemon=True)
+        self._thread.start()
+
+    def pausar(self):
+        if self.estado == EXECUTANDO:
+            self._liberado.clear()
+            self._mudar_estado(PAUSADO)
+
+    def continuar(self, dados):
+        """Retoma usando os valores que estão na tela agora."""
+        if self.estado in (PAUSADO, AGUARDANDO):
+            self._dados = replace(
+                dados, usuario=self._dados.usuario, senha=self._dados.senha
+            )
+            self._mudar_estado(EXECUTANDO)
+            self._liberado.set()
+
+    def parar(self):
+        if self.ativo:
+            self._mudar_estado(PARANDO)
+            self._parar.set()
+            self._liberado.set()
+
+    def encerrar(self, espera=8):
+        """Usado ao fechar o app: para tudo e fecha o navegador."""
+        self.parar()
+        if self._thread:
+            self._thread.join(espera)
+        self._fechar_driver()
+
+    # ---- comunicação ----
+
+    def _dizer(self, nivel, texto):
+        log.info("[%s] %s", nivel, texto)
+        self._ao_evento("log", (nivel, texto))
+
+    def _mudar_estado(self, estado):
+        if self._parar.is_set() and estado != OCIOSO:
+            return  # depois de Parar, o único próximo estado é ocioso
+        self.estado = estado
+        self._ao_evento("estado", estado)
+
+    def _contadores(self):
+        self._ao_evento("contadores", (self.fichas, self.linhas))
+
+    # ---- controle ----
+
+    def _ponto(self):
+        """Ponto seguro: aqui o robô obedece Pausar e Parar."""
+        if self._parar.is_set():
+            raise Cancelado
+        if not self._liberado.is_set():
+            self._dizer("info", "Execução pausada.")
+            self._liberado.wait()
+            if self._parar.is_set():
+                raise Cancelado
+            self._dizer("info", "Execução retomada.")
+
+    def _aguardar_usuario(self):
+        self._liberado.clear()
+        # Um Parar que chegou antes do clear() não pode ficar preso aqui.
+        if not self._parar.is_set():
+            self._mudar_estado(AGUARDANDO)
+            self._liberado.wait()
+        if self._parar.is_set():
+            raise Cancelado
+
+    def _dormir(self, segundos):
+        if self._parar.wait(segundos):
+            raise Cancelado
+
+    def _esperar(self, condicao, segundos=30):
+        def verificar(driver):
+            if self._parar.is_set():
+                raise Cancelado
+            return condicao(driver)
+
+        return WebDriverWait(
+            self._driver, segundos, ignored_exceptions=[StaleElementReferenceException]
+        ).until(verificar)
+
+    # ---- ações na página ----
+
+    def _clicar(self, xpath, segundos=30):
+        """Clique por JavaScript: funciona mesmo com algo cobrindo o botão."""
+        elemento = self._esperar(
+            EC.presence_of_element_located((By.XPATH, xpath)), segundos
+        )
+        self._driver.execute_script("arguments[0].click();", elemento)
+
+    def _escrever(self, xpath, texto, segundos=30):
+        campo = self._esperar(
+            EC.visibility_of_element_located((By.XPATH, xpath)), segundos
+        )
+        campo.clear()
+        campo.send_keys(texto)
+
+    def _pagina_pronta(self):
+        self._esperar(
+            lambda d: d.execute_script("return document.readyState") == "complete"
+        )
+
+    # ---- fluxo ----
+
+    def _executar(self):
+        try:
+            self._dizer("info", "Abrindo o Chrome...")
+            self._driver = self._criar_driver(self._dados, self._dizer, self._parar)
+            self._entrar()
+            self._mudar_estado(EXECUTANDO)
+            self._percorrer_fichas()
+        except Cancelado:
+            self._dizer("info", "Execução encerrada pelo usuário.")
+        except FalhaLogin as erro:
+            self._dizer("erro", str(erro))
+            self._ao_evento("alerta", str(erro))
+        except Exception as erro:
+            log.exception("Execução interrompida")
+            if self._parar.is_set():
+                self._dizer("info", "Execução encerrada pelo usuário.")
+            elif navegador_fechado(erro):
+                self._dizer("erro", "O Chrome foi fechado. Clique em Iniciar para abrir de novo.")
+            else:
+                texto = f"Execução interrompida: {resumo(erro)}"
+                self._dizer("erro", texto)
+                self._ao_evento("alerta", texto)
+        finally:
+            self._fechar_driver()
+            self._mudar_estado(OCIOSO)
+
+    def _fechar_driver(self):
+        driver, self._driver = self._driver, None
+        if driver:
+            try:
+                driver.quit()
+            except Exception:
+                log.debug("Chrome já estava fechado", exc_info=True)
+
+    def _entrar(self):
+        self._dizer("info", "Acessando o portal...")
+        self._driver.get(self._url)
+        self._dormir(1)
+        if self._dados.tela_cheia:
+            try:
+                self._driver.maximize_window()
+            except WebDriverException:
+                log.debug("Não foi possível maximizar", exc_info=True)
+        self._pagina_pronta()
+        try:
+            self._escrever(X_USUARIO, self._dados.usuario)
+            self._escrever(X_SENHA, self._dados.senha)
+            self._clicar(X_LOGIN)
+        except TimeoutException:
+            raise FalhaLogin(
+                "A tela de login do portal não apareceu. Verifique a internet."
+            ) from None
+        try:
+            self._clicar(X_FERRAMENTAS)
+            self._clicar(X_FICHA_OPERADOR)
+        except TimeoutException:
+            raise FalhaLogin(
+                "O portal não liberou o acesso. Confira o usuário e a senha."
+            ) from None
+        self._dizer("ok", "Login realizado.")
+
+    def _percorrer_fichas(self):
+        while True:
+            self._ponto()
+            try:
+                self._esperar(
+                    EC.presence_of_element_located((By.XPATH, X_INSERIR)), 20
+                )
+            except TimeoutException:
+                self._dizer(
+                    "aviso",
+                    "Nenhuma ficha pendente na lista. Ajuste o filtro no portal e "
+                    "clique em Continuar, ou clique em Parar.",
+                )
+                self._aguardar_usuario()
+                continue
+
+            try:
+                self._processar_ficha()
+            except (FalhaFicha, TimeoutException) as erro:
+                self._dizer("erro", f"Ficha não concluída: {resumo(erro)}")
+                self._dizer(
+                    "aviso",
+                    "Volte para a lista de fichas no Chrome e clique em Continuar.",
+                )
+                self._aguardar_usuario()
+
+    def _processar_ficha(self):
+        self._dizer("info", f"Abrindo a ficha {self.fichas + 1}...")
+        self._clicar(X_INSERIR)
+        self._pagina_pronta()
+        try:
+            self._esperar(lambda d: d.find_elements(By.XPATH, X_TABELA + "/tr"))
+        except TimeoutException:
+            raise FalhaFicha("a tabela da ficha não carregou") from None
+
+        corrigidas = self._corrigir_linhas()
+        if self._abrir_segunda_aba():
+            corrigidas += self._corrigir_linhas()
+
+        self._ponto()
+        try:
+            self._esperar(EC.element_to_be_clickable((By.XPATH, X_SALVAR))).click()
+        except (TimeoutException, WebDriverException) as erro:
+            if navegador_fechado(erro):
+                raise
+            raise FalhaFicha("não foi possível clicar em Salvar") from erro
+        self._esperar_salvar()
+
+        self.fichas += 1
+        self._contadores()
+        self._dizer("ok", f"Ficha {self.fichas} salva ({corrigidas} correções).")
+
+    def _linhas(self):
+        return self._driver.find_elements(By.XPATH, X_TABELA + "/tr")
+
+    def _corrigir_linhas(self):
+        corrigidas = 0
+        for indice in range(len(self._linhas())):
+            for tentativa in range(3):
+                self._ponto()
+                try:
+                    corrigidas += self._corrigir_linha(indice)
+                    break
+                except StaleElementReferenceException:
+                    # O portal redesenhou a tabela: lê a linha de novo.
+                    self._dormir(0.5)
+                except TimeoutException:
+                    raise FalhaFicha(
+                        f"o botão Alterar não respondeu na linha {indice + 1}"
+                    ) from None
+                except NoSuchElementException:
+                    raise FalhaFicha(
+                        f"um campo não foi encontrado na linha {indice + 1}"
+                    ) from None
+            else:
+                raise FalhaFicha(f"a linha {indice + 1} não parou de mudar")
+        return corrigidas
+
+    def _corrigir_linha(self, indice):
+        linhas = self._linhas()
+        if indice >= len(linhas):
+            return 0
+        celulas = linhas[indice].find_elements(By.TAG_NAME, "td")
+        if len(celulas) < 7:
+            return 0
+        if not any(ler_numero(celulas[c].text) == 0 for c in COLUNAS):
+            return 0
+
+        zeradas = self._dados.modo == ZERADAS
+        # Em "Zeradas" o portal aplica os valores à tabela inteira de uma vez.
+        caixa = celulas[0].find_element(
+            By.XPATH, X_SELECIONAR_TODAS if zeradas else X_SELECIONAR_LINHA
+        )
+        if not (caixa.is_displayed() and caixa.is_enabled()) or caixa.is_selected():
+            self._dizer("aviso", f"Linha {indice + 1}: não foi possível selecionar.")
+            return 0
+
+        if zeradas:
+            valores = [int(v) if v else None for v in self._dados.valores]
+        else:
+            valores = [self._valor_vizinho(linhas, c, indice) for c in COLUNAS]
+            if not any(valores):
+                self._dizer(
+                    "aviso", f"Linha {indice + 1}: nenhuma linha vizinha com valores."
+                )
+                return 0
+
+        caixa.click()
+        for xpath, valor in zip(X_CAMPOS, valores):
+            if valor is not None:
+                campo = self._driver.find_element(By.XPATH, xpath)
+                campo.clear()
+                campo.send_keys(str(valor))
+        alterar = self._esperar(EC.element_to_be_clickable((By.XPATH, X_ALTERAR)), 10)
+        self._driver.execute_script(
+            "arguments[0].scrollIntoView(); arguments[0].click();", alterar
+        )
+
+        self.linhas += 1
+        self._contadores()
+        descricao = ", ".join(
+            f"{nome} {valor}" for nome, valor in zip(NOMES, valores) if valor is not None
+        )
+        self._dizer("ok", f"Linha {indice + 1}: {descricao}")
+        return 1
+
+    def _valor_vizinho(self, linhas, coluna, indice):
+        valores = []
+        for linha in linhas:
+            celulas = linha.find_elements(By.TAG_NAME, "td")
+            valores.append(
+                ler_numero(celulas[coluna].text) if coluna < len(celulas) else None
+            )
+        achado = vizinho_preenchido(valores, indice)
+        return None if achado is None else int(achado)
+
+    def _abrir_segunda_aba(self):
+        try:
+            aba = self._esperar(
+                EC.element_to_be_clickable((By.XPATH, X_ABA)), 3
+            )
+        except TimeoutException:
+            return False
+        aba.click()
+        self._pagina_pronta()
+        self._esperar(lambda d: d.find_elements(By.XPATH, X_TABELA + "/tr"))
+        return True
+
+    def _esperar_salvar(self):
+        """Espera o portal sair da ficha e terminar a animação de tela."""
+
+        def animando(driver):
+            return driver.execute_script(
+                "const e = document.querySelector(arguments[0]);"
+                "return !!e && e.classList.contains('active')"
+                " && getComputedStyle(e).overflow === 'hidden';",
+                CSS_ANIMACAO,
+            )
+
+        def saiu_da_ficha(driver):
+            return animando(driver) or not driver.find_elements(By.XPATH, X_SALVAR)
+
+        try:
+            self._esperar(saiu_da_ficha)
+            self._esperar(lambda d: not animando(d))
+        except TimeoutException:
+            raise FalhaFicha("o portal não confirmou o salvamento") from None
+
+
+def resumo(erro):
+    texto = str(getattr(erro, "msg", None) or erro).strip()
+    return texto.splitlines()[0][:200] if texto else type(erro).__name__
+
+
+def navegador_fechado(erro):
+    if isinstance(erro, NoSuchWindowException):
+        return True
+    texto = str(erro).lower()
+    return any(
+        trecho in texto
+        for trecho in (
+            "invalid session id",
+            "disconnected",
+            "not connected to devtools",
+            "connection refused",
+            "max retries exceeded",
+        )
+    )
+
+
+# ---- abertura do Chrome ----
+
+
+def versao_do_chrome():
+    """Versão principal do Chrome instalado no Windows, ou None."""
+    try:
+        import winreg
+    except ImportError:
+        return None
+    for raiz in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(raiz, r"Software\Google\Chrome\BLBeacon") as chave:
+                return int(winreg.QueryValueEx(chave, "version")[0].split(".")[0])
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def _limpar_driver_antigo():
+    if not config.WINDOWS:
+        return
+    subprocess.run(
+        ["taskkill", "/f", "/im", "undetected_chromedriver.exe", "/t"],
+        capture_output=True,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    shutil.rmtree(
+        os.path.join(os.environ.get("APPDATA", ""), "undetected_chromedriver"),
+        ignore_errors=True,
+    )
+
+
+def _opcoes(classe, dados):
+    # Cria sempre um objeto novo: o driver recusa opções já usadas.
+    opcoes = classe()
+    argumentos = [
+        "--disable-gpu",
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--force-device-scale-factor=1",
+        "--window-size=1920,1080",
+        "--start-maximized",
+    ]
+    if dados.tela_cheia:
+        argumentos.append("--kiosk")
+    for argumento in argumentos:
+        opcoes.add_argument(argumento)
+    return opcoes
+
+
+def abrir_chrome(dados, dizer, parar):
+    import undetected_chromedriver as uc
+    from selenium import webdriver
+
+    versao = versao_do_chrome()
+    if versao:
+        dizer("info", f"Chrome {versao} encontrado.")
+
+    def principal():
+        return uc.Chrome(
+            options=_opcoes(uc.ChromeOptions, dados), version_main=versao
+        )
+
+    def reserva():
+        return webdriver.Chrome(options=_opcoes(webdriver.ChromeOptions, dados))
+
+    ultimo = None
+    for numero, abrir in enumerate((principal, principal, reserva), start=1):
+        if parar.is_set():
+            raise Cancelado
+        try:
+            _limpar_driver_antigo()
+            driver = abrir()
+            time.sleep(1)
+            driver.switch_to.window(driver.window_handles[0])
+            return driver
+        except Exception as erro:
+            log.exception("Tentativa %s de abrir o Chrome falhou", numero)
+            dizer("aviso", f"Chrome não abriu (tentativa {numero} de 3): {resumo(erro)}")
+            ultimo = erro
+            time.sleep(2)
+    raise RuntimeError(
+        f"Não foi possível abrir o Chrome. Ele está instalado? Detalhe: {resumo(ultimo)}"
+    )

@@ -1,0 +1,155 @@
+import queue
+import threading
+import time
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+from selenium import webdriver
+
+from autoficha import automacao
+from autoficha.automacao import Automacao, Dados
+
+DADOS = Dados("user", "certa", automacao.ZERADAS, "7", "8", "9", False)
+
+
+@pytest.fixture(scope="module")
+def portal():
+    class Silencioso(SimpleHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+    servidor = ThreadingHTTPServer(
+        ("127.0.0.1", 0), partial(Silencioso, directory=str(Path(__file__).parent))
+    )
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{servidor.server_port}/portal_falso.html"
+    servidor.shutdown()
+
+
+class Execucao:
+    def __init__(self, url):
+        self.eventos = queue.Queue()
+        self.logs = []
+        self.alertas = []
+        self.robo = Automacao(self._evento, url, self._chrome)
+
+    def _evento(self, tipo, valor):
+        if tipo == "log":
+            self.logs.append(valor[1])
+        elif tipo == "alerta":
+            self.alertas.append(valor)
+
+    def _chrome(self, *_):
+        opcoes = webdriver.ChromeOptions()
+        for a in ("--headless=new", "--no-sandbox", "--window-size=1400,900"):
+            opcoes.add_argument(a)
+        self.driver = webdriver.Chrome(options=opcoes)
+        return self.driver
+
+    def ate(self, estado, limite=50):
+        fim = time.monotonic() + limite
+        while self.robo.estado != estado:
+            parou = estado != automacao.OCIOSO and self.robo.estado == automacao.OCIOSO
+            assert not parou and time.monotonic() < fim, (self.robo.estado, self.logs)
+            time.sleep(0.02)
+
+    def salvas(self):
+        return self.driver.execute_script("return salvas")
+
+
+@pytest.fixture
+def executar(portal):
+    criadas = []
+
+    def criar(consulta=""):
+        e = Execucao(portal + consulta)
+        criadas.append(e)
+        return e
+
+    yield criar
+    for e in criadas:
+        e.robo.encerrar()
+
+
+def test_zeradas_preenche_todas_as_fichas(executar):
+    e = executar("?fichas=2")
+    e.robo.iniciar(DADOS)
+    e.ate(automacao.AGUARDANDO)
+    assert e.salvas() == [[[7, 8, 9]] * 3] * 2
+    assert e.robo.fichas == 2
+    e.robo.parar()
+    e.ate(automacao.OCIOSO, 10)
+
+
+def test_parciais_copia_vizinhos_e_ignora_linha_vazia(executar):
+    e = executar("?modo=parciais&fichas=1&aba=1")
+    e.robo.iniciar(Dados("user", "certa", automacao.PARCIAIS, tela_cheia=False))
+    e.ate(automacao.AGUARDANDO)
+    certa = [[101, 2, 33]] * 3 + [["", "", ""]] + [[101, 2, 33]]
+    assert e.salvas() == [certa, certa]  # as duas abas
+
+
+def test_pausar_congela_e_continuar_usa_valores_novos(executar):
+    e = executar("?fichas=2")
+    e.robo.iniciar(DADOS)
+    e.ate(automacao.EXECUTANDO)
+    e.robo.pausar()
+    time.sleep(1.5)
+    antes = (e.robo.fichas, e.robo.linhas)
+    time.sleep(1.5)
+    assert (e.robo.fichas, e.robo.linhas) == antes == (0, 0)
+    e.robo.continuar(Dados(fazenda="55"))
+    e.ate(automacao.AGUARDANDO)
+    assert e.salvas()[1][0][0] == 55
+
+
+def test_parar_responde_rapido(executar):
+    e = executar("?travar=1")
+    e.robo.iniciar(DADOS)
+    e.ate(automacao.EXECUTANDO)
+    time.sleep(3)  # preso esperando o portal salvar
+    e.robo.parar()
+    e.ate(automacao.OCIOSO, 8)
+    assert not e.alertas
+
+
+def test_senha_errada_avisa(executar, monkeypatch):
+    original = Automacao._clicar
+    monkeypatch.setattr(Automacao, "_clicar", lambda s, x, t=2: original(s, x, 2))
+    e = executar()
+    e.robo.iniciar(Dados("user", "errada", automacao.ZERADAS, "7", tela_cheia=False))
+    e.ate(automacao.OCIOSO)
+    assert "usuário e a senha" in e.alertas[0]
+
+
+def test_chrome_fechado_pelo_usuario(executar):
+    e = executar("?travar=1")
+    e.robo.iniciar(DADOS)
+    e.ate(automacao.EXECUTANDO)
+    time.sleep(2)
+    e.driver.quit()
+    e.ate(automacao.OCIOSO, 45)
+    assert any("Chrome foi fechado" in t for t in e.logs), e.logs
+
+
+@pytest.mark.parametrize(
+    "dados, trecho",
+    [
+        (Dados("", "x"), "usuário"),
+        (Dados("u", "s", automacao.ZERADAS), "pelo menos um"),
+        (Dados("u", "s", automacao.ZERADAS, "12a"), "apenas números"),
+        (Dados("u", "s", automacao.PARCIAIS), None),
+        (Dados("u", "s", automacao.ZERADAS, "12"), None),
+    ],
+)
+def test_validar(dados, trecho):
+    problema = automacao.validar(dados)
+    assert (trecho in problema) if trecho else problema is None
+
+
+def test_ler_numero():
+    casos = {"0": 0, " 1 2 ": 12, "0,00": 0, "3.5": 3.5, "": None, "abc": None, None: None}
+    for texto, esperado in casos.items():
+        assert automacao.ler_numero(texto) == esperado

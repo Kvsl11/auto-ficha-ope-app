@@ -1,0 +1,76 @@
+name: Testar e publicar
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency: publicar-${{ github.ref }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      PYTHONUTF8: "1"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+
+      - name: Testes
+        run: python -m pytest -v
+
+      - name: Teste real de instalação e atualização
+        run: python tests/atualizacao_real.py
+
+      - name: Gerar o executável
+        shell: bash
+        run: |
+          echo "REPO = '${{ github.repository }}'" > autoficha/_build.py
+          pyinstaller --log-level WARN AutoFichaOPE.spec
+          python - <<'PY'
+          import hashlib, json, pathlib, subprocess
+          from autoficha import VERSAO
+          exe = pathlib.Path("dist/AutoFichaOPE.exe")
+          subprocess.run([str(exe), "--autoteste", "teste.txt"], check=True, timeout=180)
+          assert pathlib.Path("teste.txt").read_text() == VERSAO
+          dados = exe.read_bytes()
+          pathlib.Path("versao.json").write_text(json.dumps({
+              "versao": VERSAO,
+              "sha256": hashlib.sha256(dados).hexdigest(),
+              "tamanho": len(dados),
+          }, indent=2))
+          PY
+          cat versao.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoFichaOPE
+          path: |
+            dist/AutoFichaOPE.exe
+            versao.json
+
+      # Só publica quando VERSAO mudou. O release nasce como rascunho e só
+      # aparece para as máquinas depois que os dois arquivos subiram.
+      - name: Publicar
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          versao=$(python -c "from autoficha import VERSAO; print(VERSAO)")
+          if [ "$(gh release view "v$versao" --json isDraft --jq .isDraft 2>/dev/null)" = "false" ]; then
+            echo "::notice::A versão $versao já foi publicada. Para atualizar as máquinas, aumente VERSAO em autoficha/__init__.py."
+            exit 0
+          fi
+          gh release delete "v$versao" --yes 2>/dev/null || true
+          gh release create "v$versao" --draft --title "Versão $versao" \
+            --generate-notes --target "$GITHUB_SHA" dist/AutoFichaOPE.exe versao.json
+          gh release edit "v$versao" --draft=false --latest

@@ -1,0 +1,34 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>.router-animation-container.active{overflow:hidden}</style></head>
+<body><div id="r"></div>
+<script>
+// Imita os endereços (XPath) do portal real, só para os testes.
+const q = new URLSearchParams(location.search);
+const modo = q.get("modo") || "zeradas";
+const novas = () => modo === "zeradas"
+  ? [[0,0,0],[0,0,0],[0,0,0]]
+  : [[0,0,0],[101,2,33],[101,0,33],["","",""],[0,0,0]];
+let fichas = +(q.get("fichas") || 2), salvas = [], linhas, sel, pagina2;
+const r = document.getElementById("r");
+const casca = t => `<div><div><div>${t}</div></div></div>`;
+function login(){ r.innerHTML = casca(`<div><form onsubmit="return false"><fieldset>
+ <section><label>U</label><label><input id="u"></label></section>
+ <section><label>S</label><label><input id="p" type="password"></label></section></fieldset>
+ <footer><button onclick="if(u.value=='user'&&p.value=='certa')lista()">Entrar</button></footer></form></div>`); }
+const menu = `<aside id="left-panel"><div><nav><ul>${"<li></li>".repeat(9)}<li><a>F</a><ul><li><a onclick="lista(1)">Ficha</a></li></ul></li></ul></nav></div></aside>`;
+function lista(mostrar){ r.innerHTML = menu + `<div class="router-animation-container"></div><table id="maintable"><tbody></tbody></table>`;
+ if(mostrar) setTimeout(()=>{ if(fichas>0) document.querySelector("#maintable tbody").innerHTML =
+  `<tr>${"<td>x</td>".repeat(11)}<td><button onclick="abrir()">+</button></td></tr>`; }, 600); }
+function abrir(){ linhas = novas(); sel = new Set(); pagina2 = false; ficha(); }
+function ficha(){ r.innerHTML = casca(`<div>t</div><div><form onsubmit="return false"><div><div><input id="fazenda"><input id="zona"></div><div><input id="talhao"></div><div><button onclick="alterar()">Alterar</button></div></div></form></div>
+ <div><div><table><thead><tr><th><label onclick="todas()">todas</label></th></tr></thead><tbody>${linhas.map((l,i)=>
+ `<tr><td><input type="checkbox" ${sel.has(i)?"checked":""} onclick="sel.has(${i})?sel.delete(${i}):sel.add(${i})"></td><td>a</td><td>b</td><td>c</td>${l.map(v=>`<td>${v}</td>`).join("")}</tr>`).join("")}</tbody></table>
+ ${q.get("aba")?`<nav><span><ul><li><a>&lt;</a></li><li><a>1</a></li><li><a onclick="aba()">2</a></li></ul></span></nav>`:""}</div>
+ <div><button>Cancelar</button><button onclick="salvar()">Salvar</button></div></div>`); }
+function todas(){ sel = sel.size ? new Set() : new Set(linhas.keys()); ficha(); }
+function alterar(){ const v=["fazenda","zona","talhao"].map(i=>document.getElementById(i).value);
+ for(const i of sel) linhas[i]=linhas[i].map((x,c)=>v[c]===""?x:+v[c]); sel.clear(); ficha(); }
+function aba(){ if(!pagina2){ salvas.push(linhas); pagina2=true; linhas=novas(); ficha(); } }
+function salvar(){ if(q.get("travar")) return; salvas.push(linhas); fichas--; setTimeout(()=>{ lista(1);
+ const e=document.querySelector(".router-animation-container"); e.classList.add("active"); setTimeout(()=>e.classList.remove("active"),400); },300); }
+login();
+</script></body></html>
