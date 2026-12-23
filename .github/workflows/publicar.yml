@@ -3,7 +3,7 @@ name: Testar e publicar
 on:
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "**.md", "controle.json"]
+    paths-ignore: ["docs/**", "**.md", "controle.json", "index.html", ".nojekyll"]
   pull_request:
   workflow_dispatch:
 
