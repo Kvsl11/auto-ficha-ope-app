@@ -12,18 +12,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from autoficha import VERSAO  # noqa: E402
 
+OBRIGATORIOS = ("AutoFichaOPE.exe", "AutoFichaOPE-linux")
 PROGRAMAS = (
-    "AutoFichaOPE.exe",
-    "AutoFichaOPE-linux",
+    *OBRIGATORIOS,
     "AutoFichaOPE-mac-arm64",
     "AutoFichaOPE-mac-intel",
+    "AutoFichaOPE-android.apk",
 )
 
 pasta = Path(sys.argv[1])
 arquivos = {}
 for nome in PROGRAMAS:
-    if "-mac-" in nome and not (pasta / nome).exists():
-        continue  # o Mac pode ser acrescentado ao release mais tarde
+    if nome not in OBRIGATORIOS and not (pasta / nome).exists():
+        continue  # Mac e Android podem ser acrescentados ao release mais tarde
     dados = (pasta / nome).read_bytes()
     arquivos[nome] = {"sha256": hashlib.sha256(dados).hexdigest(), "tamanho": len(dados)}
 

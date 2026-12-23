@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="56dp"
+        android:background="@color/mata" android:gravity="center_vertical"
+        android:paddingStart="18dp" android:paddingEnd="18dp">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="@string/app" android:textColor="#FFFFFF" android:textSize="19sp" android:textStyle="bold"/>
+        <TextView android:id="@+id/versao" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:textColor="#C6DAD7" android:textSize="14sp"/>
+    </LinearLayout>
+
+    <TextView android:id="@+id/faixa" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:padding="16dp" android:textSize="15sp" android:textStyle="bold" android:visibility="gone"/>
+
+    <ScrollView android:id="@+id/formulario" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:fillViewport="true">
+        <LinearLayout android:id="@+id/corpo" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:padding="16dp">
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:background="@drawable/cartao" android:padding="16dp">
+                <TextView style="@style/Titulo" android:text="Acesso ao portal"/>
+                <TextView style="@style/Rotulo" android:text="Usuário" android:labelFor="@+id/usuario"/>
+                <EditText android:id="@id/usuario" style="@style/Campo" android:inputType="textNoSuggestions" android:autofillHints="username" android:imeOptions="actionNext"/>
+                <TextView style="@style/Rotulo" android:text="Senha" android:labelFor="@+id/senha"/>
+                <EditText android:id="@id/senha" style="@style/Campo" android:inputType="textPassword" android:autofillHints="password"/>
+                <CheckBox android:id="@+id/lembrar" android:layout_width="match_parent" android:layout_height="48dp"
+                    android:layout_marginTop="6dp" android:text="Lembrar neste celular" android:textSize="16sp"/>
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/cartao_fichas" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:background="@drawable/cartao" android:padding="16dp" android:layout_marginTop="14dp">
+                <TextView style="@style/Titulo" android:text="Preenchimento das fichas"/>
+                <LinearLayout android:id="@+id/preenchimento" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                    <RadioGroup android:id="@+id/modo" android:layout_width="match_parent" android:layout_height="48dp"
+                        android:layout_marginTop="12dp" android:orientation="horizontal">
+                        <RadioButton android:id="@+id/zeradas" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+                            android:layout_marginEnd="4dp" android:background="@drawable/modo" android:button="@null" android:gravity="center"
+                            android:text="Zeradas" android:textSize="16sp" android:textStyle="bold" android:checked="true"/>
+                        <RadioButton android:id="@+id/parciais" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+                            android:layout_marginStart="4dp" android:background="@drawable/modo" android:button="@null" android:gravity="center"
+                            android:text="Parciais" android:textSize="16sp" android:textStyle="bold"/>
+                    </RadioGroup>
+                    <TextView android:id="@+id/ajuda" style="@style/Rotulo" android:layout_marginBottom="0dp"/>
+                    <LinearLayout android:id="@+id/valores" android:layout_width="match_parent" android:layout_height="wrap_content" android:baselineAligned="false">
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                            <TextView style="@style/Rotulo" android:text="Fazenda" android:labelFor="@+id/fazenda"/>
+                            <EditText android:id="@id/fazenda" style="@style/Campo" android:inputType="number" android:maxLength="9"/>
+                        </LinearLayout>
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="10dp">
+                            <TextView style="@style/Rotulo" android:text="Zona" android:labelFor="@+id/zona"/>
+                            <EditText android:id="@id/zona" style="@style/Campo" android:inputType="number" android:maxLength="9"/>
+                        </LinearLayout>
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="10dp">
+                            <TextView style="@style/Rotulo" android:text="Talhão" android:labelFor="@+id/talhao"/>
+                            <EditText android:id="@id/talhao" style="@style/Campo" android:inputType="number" android:maxLength="9"/>
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <Button android:id="@+id/iniciar" style="@style/Botao" android:layout_width="match_parent" android:layout_height="54dp"
+                android:layout_marginTop="16dp" android:text="Iniciar"/>
+            <TextView style="@style/Rotulo" android:layout_marginTop="14dp"
+                android:text="Deixe o app aberto na tela enquanto ele trabalha. O celular não vai apagar a tela durante a execução."/>
+        </LinearLayout>
+    </ScrollView>
+
+    <LinearLayout android:id="@+id/execucao" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:orientation="vertical" android:visibility="gone">
+        <TextView android:id="@+id/estado" style="@style/Titulo" android:textSize="21sp" android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="12dp"/>
+        <TextView android:id="@+id/numeros" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:paddingStart="16dp" android:paddingEnd="16dp" android:textColor="@color/suave" android:textSize="15sp"/>
+        <!-- Durante a pausa, o cartão de preenchimento vem para cá. -->
+        <FrameLayout android:id="@+id/ajuste" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:paddingStart="16dp" android:paddingEnd="16dp"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="12dp" android:paddingBottom="12dp">
+            <Button android:id="@+id/pausar" style="@style/Botao" android:layout_width="0dp" android:layout_height="52dp" android:layout_weight="2" android:text="Pausar"/>
+            <Button android:id="@+id/parar" style="@style/Botao" android:layout_width="0dp" android:layout_height="52dp" android:layout_weight="1"
+                android:layout_marginStart="10dp" android:background="@drawable/botao_parar" android:text="Parar"/>
+        </LinearLayout>
+        <FrameLayout android:id="@+id/portal" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="3" android:background="#FFFFFF"/>
+        <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/linha"/>
+        <ScrollView android:id="@+id/rolagem" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="2">
+            <TextView android:id="@+id/registro" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:padding="14dp" android:textSize="14sp" android:lineSpacingExtra="3dp"/>
+        </ScrollView>
+    </LinearLayout>
+</LinearLayout>

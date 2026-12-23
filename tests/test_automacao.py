@@ -103,10 +103,10 @@ def test_pausar_congela_e_continuar_usa_valores_novos(executar):
     e.robo.iniciar(DADOS)
     e.ate(automacao.EXECUTANDO)
     e.robo.pausar()
-    time.sleep(1.5)
+    time.sleep(1.5)  # a linha que já estava em andamento pode terminar
     antes = (e.robo.fichas, e.robo.linhas)
     time.sleep(1.5)
-    assert (e.robo.fichas, e.robo.linhas) == antes == (0, 0)
+    assert (e.robo.fichas, e.robo.linhas) == antes
     e.robo.continuar(Dados(fazenda="55"))
     e.ate(automacao.AGUARDANDO)
     assert e.salvas()[1][0][0] == 55

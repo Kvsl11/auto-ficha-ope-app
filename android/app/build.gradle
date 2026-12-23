@@ -1,0 +1,44 @@
+plugins { id "com.android.application" }
+
+// A versão é a mesma do computador: autoficha/__init__.py.
+def texto = file("../../autoficha/__init__.py").getText("UTF-8")
+def versao = (texto =~ /VERSAO = "([\d.]+)"/)[0][1]
+def n = versao.tokenize(".").collect { it as int }
+
+def repo = System.getenv("GITHUB_REPOSITORY") ?: "Kvsl11/auto-ficha-ope-app"
+// -Pportal=... aponta para o portal simulado; usado só nos testes.
+def portalTeste = project.findProperty("portal")
+def portal = portalTeste ?: "https://adecoagro.saas-solinftec.com/#!/login/"
+def chave = System.getenv("ANDROID_CHAVE")
+
+android {
+    namespace "io.github.kvsl11.autofichaope"
+    compileSdk 35
+    defaultConfig {
+        applicationId "io.github.kvsl11.autofichaope"
+        minSdk 26
+        targetSdk 34
+        versionName versao
+        versionCode n[0] * 10000 + n[1] * 100 + n[2]
+        buildConfigField "String", "PORTAL", "\"$portal\""
+        buildConfigField "String", "REPO", "\"$repo\""
+        manifestPlaceholders = [semHttps: portalTeste ? "true" : "false"]
+    }
+    signingConfigs {
+        if (chave) publicacao {
+            storeFile file(chave)
+            storePassword "autofichaope"
+            keyAlias "autofichaope"
+            keyPassword "autofichaope"
+        }
+    }
+    buildTypes {
+        release { if (chave) signingConfig signingConfigs.publicacao }
+    }
+    buildFeatures { buildConfig true }
+    lint { checkReleaseBuilds false }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
