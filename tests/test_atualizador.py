@@ -48,6 +48,12 @@ def test_ignora_versao_igual_ou_menor(publicado, publicada):
     assert atualizador.procurar("5.0.0") is None
 
 
+def test_versao_ainda_sem_programa_para_este_sistema(publicado, monkeypatch):
+    publicado[0]("5.0.1", b"x")
+    monkeypatch.setattr(config, "ARQUIVO", "AutoFichaOPE-outro")
+    assert atualizador.procurar("5.0.0") is None
+
+
 def test_compara_como_numero():
     assert atualizador.comparavel("5.0.10") > atualizador.comparavel("5.0.9")
 

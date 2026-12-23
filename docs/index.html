@@ -43,6 +43,7 @@ nav a:hover{color:#fff;text-decoration:underline;text-underline-offset:5px}
 .botao{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:12px 24px;border-radius:10px;font-weight:700;text-decoration:none;background:var(--verde);color:#fff;transition:background .15s}
 .botao:hover{background:var(--verde-esc)}
 .botao svg{width:20px;height:20px;flex:none}
+.botao[aria-disabled]{background:none;border:1px solid #ffffff40;color:#C6DAD7}
 .botao.sol{background:var(--sol);color:#2A1E04}
 .botao.sol:hover{background:#FFC860}
 header .botao{min-height:40px;padding:6px 16px;font-size:.97rem}
@@ -317,9 +318,16 @@ footer span{margin-right:auto}
     .then(function (d) {
       var data = new Date(d.published_at).toLocaleDateString("pt-BR");
       document.getElementById("versao").textContent = "Versão " + d.tag_name.replace("v", "") + ", publicada em " + data + ". ";
-      d.assets.forEach(function (a) {
-        var b = document.querySelector('[data-arquivo="' + a.name + '"]');
-        if (b) b.textContent += " (" + Math.round(a.size / 1048576) + " MB)";
+      var tamanhos = {};
+      d.assets.forEach(function (a) { tamanhos[a.name] = a.size; });
+      document.querySelectorAll("[data-arquivo]").forEach(function (b) {
+        var tamanho = tamanhos[b.dataset.arquivo];
+        if (tamanho) { b.textContent += " (" + Math.round(tamanho / 1048576) + " MB)"; return; }
+        // Este sistema ainda não tem arquivo na versão atual: evita link quebrado.
+        if (principal.href === b.href) { principal.href = "#baixar"; principal.querySelector("span").textContent = "Ver downloads"; }
+        b.textContent += ": em breve";
+        b.removeAttribute("href");
+        b.setAttribute("aria-disabled", "true");
       });
     }).catch(function () {});
 

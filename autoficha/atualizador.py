@@ -38,7 +38,9 @@ def procurar(versao_atual=VERSAO):
     dados = rede.ler_json(config.URL_VERSAO)
     if comparavel(dados["versao"]) <= comparavel(versao_atual):
         return None
-    arquivo = dados.get("arquivos", {}).get(config.ARQUIVO, {})
+    arquivo = dados.get("arquivos", {}).get(config.ARQUIVO)
+    if arquivo is None:
+        return None  # ainda não saiu para este sistema
     if not re.fullmatch(r"[0-9a-f]{64}", str(arquivo.get("sha256", ""))):
         raise ErroAtualizacao(f"versao.json sem SHA-256 válido para {config.ARQUIVO}")
     return {"versao": dados["versao"], **arquivo}

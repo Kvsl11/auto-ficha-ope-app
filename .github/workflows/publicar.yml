@@ -7,89 +7,45 @@ on:
   pull_request:
   workflow_dispatch:
 
-concurrency: publicar-${{ github.ref }}
-
 permissions:
   contents: read
 
 jobs:
   gerar:
     name: ${{ matrix.arquivo }}
-    runs-on: ${{ matrix.sistema }}
-    timeout-minutes: 40
     strategy:
       matrix:
         include:
           - { sistema: windows-latest, arquivo: AutoFichaOPE.exe }
           # Ubuntu mais antigo disponível: o programa roda dele em diante.
           - { sistema: ubuntu-22.04, arquivo: AutoFichaOPE-linux }
+    uses: ./.github/workflows/gerar.yml
+    with:
+      sistema: ${{ matrix.sistema }}
+      arquivo: ${{ matrix.arquivo }}
+
+  # Fica separado porque o GitHub às vezes não tem máquinas Mac livres, e isso
+  # não pode atrasar a atualização do Windows e do Linux.
+  mac:
+    name: ${{ matrix.arquivo }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
           - { sistema: macos-15, arquivo: AutoFichaOPE-mac-arm64 }
           - { sistema: macos-15-intel, arquivo: AutoFichaOPE-mac-intel }
-    env:
-      PYTHONUTF8: "1"
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: requirements*.txt
-      - run: pip install -r requirements-dev.txt
+    uses: ./.github/workflows/gerar.yml
+    with:
+      sistema: ${{ matrix.sistema }}
+      arquivo: ${{ matrix.arquivo }}
 
-      - name: Tela virtual (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update -q && sudo apt-get install -yq xvfb
-          Xvfb :99 -screen 0 1366x768x24 >/dev/null 2>&1 &
-          echo "DISPLAY=:99" >> "$GITHUB_ENV"
-
-      - name: Testes
-        run: python -m pytest -v
-
-      - name: Teste real de instalação e atualização
-        run: python tests/atualizacao_real.py
-
-      - name: Gerar o programa
-        run: |
-          echo "REPO = '${{ github.repository }}'" > autoficha/_build.py
-          pyinstaller --log-level WARN AutoFichaOPE.spec
-          mkdir saida
-          cd dist
-          case "$RUNNER_OS" in
-            Windows) cp AutoFichaOPE.exe ../saida/ ;;
-            Linux)
-              cp AutoFichaOPE ../saida/${{ matrix.arquivo }}
-              tar czf ../saida/${{ matrix.arquivo }}.tar.gz AutoFichaOPE ;;
-            macOS)
-              cp AutoFichaOPE.app/Contents/MacOS/AutoFichaOPE ../saida/${{ matrix.arquivo }}
-              ditto -c -k --keepParent AutoFichaOPE.app ../saida/${{ matrix.arquivo }}.zip ;;
-          esac
-
-      - name: Conferir o programa gerado
-        run: |
-          python - <<'PY'
-          import pathlib, subprocess
-          from autoficha import VERSAO
-          exe = pathlib.Path("saida/${{ matrix.arquivo }}").resolve()
-          codigo = subprocess.run([str(exe), "--autoteste", "teste.txt"], timeout=180).returncode
-          texto = pathlib.Path("teste.txt").read_text("utf-8")
-          assert (codigo, texto) == (0, VERSAO), (codigo, texto)
-          PY
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.arquivo }}
-          path: saida/
-
-  # Só publica se todos os sistemas passaram e VERSAO mudou. O release nasce como
+  # Só publica se os testes passaram e VERSAO mudou. O release nasce como
   # rascunho e só aparece para as máquinas depois que todos os arquivos subiram.
   publicar:
     needs: gerar
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    concurrency: release
     permissions:
       contents: write
     env:
@@ -98,8 +54,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          name: AutoFichaOPE.exe
           path: saida
-          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: AutoFichaOPE-linux
+          path: saida
       - run: python3 ferramentas/manifesto.py saida
       - run: |
           versao=$(python3 -c "from autoficha import VERSAO; print(VERSAO)")
@@ -111,3 +71,41 @@ jobs:
           gh release create "v$versao" --draft --title "Versão $versao" \
             --generate-notes --target "$GITHUB_SHA" saida/*
           gh release edit "v$versao" --draft=false --latest
+
+  # Acrescenta ao release da mesma versão os programas de Mac que ficaram prontos.
+  # Se o GitHub não tinha máquina, use "Re-run failed jobs" mais tarde.
+  publicar-mac:
+    needs: [publicar, mac]
+    if: always() && needs.publicar.result == 'success'
+    runs-on: ubuntu-latest
+    concurrency: release
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: AutoFichaOPE-mac-*
+          path: mac
+          merge-multiple: true
+      - run: |
+          versao=$(python3 -c "from autoficha import VERSAO; print(VERSAO)")
+          mkdir -p mac saida
+          gh release download "v$versao" --dir saida
+          novos=()
+          for arquivo in mac/*; do
+            nome=$(basename "$arquivo")
+            if [ -f "$arquivo" ] && [ ! -e "saida/$nome" ]; then
+              cp "$arquivo" saida/
+              novos+=("saida/$nome")
+            fi
+          done
+          if [ ${#novos[@]} -eq 0 ]; then
+            echo "::notice::Nenhum programa de Mac para acrescentar."
+            exit 0
+          fi
+          python3 ferramentas/manifesto.py saida
+          gh release upload "v$versao" "${novos[@]}"
+          gh release upload "v$versao" saida/versao.json --clobber

@@ -22,6 +22,8 @@ PROGRAMAS = (
 pasta = Path(sys.argv[1])
 arquivos = {}
 for nome in PROGRAMAS:
+    if "-mac-" in nome and not (pasta / nome).exists():
+        continue  # o Mac pode ser acrescentado ao release mais tarde
     dados = (pasta / nome).read_bytes()
     arquivos[nome] = {"sha256": hashlib.sha256(dados).hexdigest(), "tamanho": len(dados)}
 

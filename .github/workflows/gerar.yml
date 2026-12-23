@@ -1,0 +1,73 @@
+name: Gerar para um sistema
+
+on:
+  workflow_call:
+    inputs:
+      sistema: { type: string, required: true }
+      arquivo: { type: string, required: true }
+
+permissions:
+  contents: read
+
+jobs:
+  gerar:
+    runs-on: ${{ inputs.sistema }}
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+
+      - name: Tela virtual (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq xvfb
+          Xvfb :99 -screen 0 1366x768x24 >/dev/null 2>&1 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+
+      - name: Testes
+        run: python -m pytest -v
+
+      - name: Teste real de instalação e atualização
+        run: python tests/atualizacao_real.py
+
+      - name: Gerar o programa
+        run: |
+          echo "REPO = '${{ github.repository }}'" > autoficha/_build.py
+          pyinstaller --log-level WARN AutoFichaOPE.spec
+          mkdir saida
+          cd dist
+          case "$RUNNER_OS" in
+            Windows) cp AutoFichaOPE.exe ../saida/ ;;
+            Linux)
+              cp AutoFichaOPE ../saida/${{ inputs.arquivo }}
+              tar czf ../saida/${{ inputs.arquivo }}.tar.gz AutoFichaOPE ;;
+            macOS)
+              cp AutoFichaOPE.app/Contents/MacOS/AutoFichaOPE ../saida/${{ inputs.arquivo }}
+              ditto -c -k --keepParent AutoFichaOPE.app ../saida/${{ inputs.arquivo }}.zip ;;
+          esac
+
+      - name: Conferir o programa gerado
+        run: |
+          python - <<'PY'
+          import pathlib, subprocess
+          from autoficha import VERSAO
+          exe = pathlib.Path("saida/${{ inputs.arquivo }}").resolve()
+          codigo = subprocess.run([str(exe), "--autoteste", "teste.txt"], timeout=180).returncode
+          texto = pathlib.Path("teste.txt").read_text("utf-8")
+          assert (codigo, texto) == (0, VERSAO), (codigo, texto)
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.arquivo }}
+          path: saida/
