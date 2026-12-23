@@ -14,6 +14,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
     entrar: "/html/body/div[1]/div/div/div/div/form/footer/button",
     ferramentas: '//*[@id="left-panel"]/div/nav/ul/li[10]/a',
     fichaOperador: '//*[@id="left-panel"]/div/nav/ul/li[10]/ul/li[1]/a',
+    lista: '//*[@id="maintable"]',
     inserir: '//*[@id="maintable"]/tbody/tr[1]/td[12]/button',
     tabela: "/html/body/div[1]/div/div/div/div[3]/div[1]/table/tbody",
     todas: "/html/body/div[1]/div/div/div/div[3]/div[1]/table/thead/tr/th[1]/label",
@@ -27,10 +28,11 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
 
   function Cancelado() {}
   function Tempo() {}
+  function Retomar() {}
   function Falha(texto) { this.texto = texto; }
   function FalhaLogin(texto) { this.texto = texto; }
 
-  var dados, avisar, estado = "ocioso", parou, liberar = null, pausado;
+  var dados, avisar, estado = "ocioso", parou, liberar = null, pausado, salvando;
   var fichas = 0, linhas = 0;
 
   function dizer(nivel, texto) { avisar("log", [nivel, texto]); }
@@ -40,7 +42,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
     return document.evaluate(xpath, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
   }
   function dormir(ms) {
-    return new Promise(function (ok) { setTimeout(ok, ms); }).then(function () { if (parou) throw new Cancelado(); });
+    return new Promise(function (ok) { setTimeout(ok, ms); }).then(ponto);
   }
 
   /* Repete até a condição devolver algo verdadeiro. */
@@ -55,14 +57,23 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
     }
   }
 
-  /* Ponto seguro: aqui o robô obedece Pausar e Parar. */
+  /*
+   * Ponto seguro: aqui o robô obedece Assumir controle e Parar. Enquanto a
+   * pessoa está no controle ela pode ter mudado de tela, então ao voltar o robô
+   * recomeça olhando onde o portal está (ver percorrer).
+   */
   async function ponto() {
     if (parou) throw new Cancelado();
-    if (!pausado) return;
-    dizer("info", "Execução pausada.");
+    if (!pausado || salvando) return;  // um salvamento iniciado vai até o fim
+    dizer("info", "Você está no controle.");
     await new Promise(function (ok) { liberar = ok; });
     if (parou) throw new Cancelado();
-    dizer("info", "Execução retomada.");
+    dizer("info", "O robô voltou a trabalhar.");
+    throw new Retomar();
+  }
+
+  function fichaAberta() {
+    return achar(X.campos[0]) && achar(X.alterar) && lerLinhas().length > 0;
   }
 
   async function aguardarUsuario() {
@@ -145,7 +156,9 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
     // Em "Zeradas" o portal aplica os valores à tabela inteira de uma vez.
     var caixa = zeradas ? achar(X.todas) : linha.cells[0].querySelector("input[type=checkbox]");
     if (!caixa) throw new Falha("a caixa de seleção da linha " + (indice + 1) + " não foi encontrada");
-    if (!caixa.checked) caixa.click();
+    // Já pode estar marcada, se a pessoa assumiu o controle no meio desta linha.
+    var marca = linha.cells[0].querySelector("input[type=checkbox]");
+    if (!(marca && marca.checked)) caixa.click();
     await dormir(150);
     for (var i = 0; i < 3; i++) {
       if (valores[i] !== null) await escrever(X.campos[i], String(valores[i]), 10);
@@ -178,8 +191,11 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
   }
 
   async function processarFicha() {
-    dizer("info", "Abrindo a ficha " + (fichas + 1) + "...");
-    await clicar(X.inserir);
+    if (fichaAberta()) dizer("info", "Continuando a ficha aberta...");
+    else {
+      dizer("info", "Abrindo a ficha " + (fichas + 1) + "...");
+      await clicar(X.inserir);
+    }
     try { await esperar(function () { return lerLinhas().length; }); }
     catch (e) { throw e instanceof Tempo ? new Falha("a tabela da ficha não carregou") : e; }
     await dormir(300);
@@ -196,14 +212,16 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
     await ponto();
     try { await clicar(X.salvar); }
     catch (e) { throw e instanceof Tempo ? new Falha("não foi possível clicar em Salvar") : e; }
+    salvando = true;
     function animando() {
       var e = document.querySelector("div.router-animation-container");
       return e && e.classList.contains("active") && getComputedStyle(e).overflow === "hidden";
     }
     try {
-      await esperar(function () { return animando() || !achar(X.salvar); });
+      await esperar(function () { return animando() || !achar(X.campos[0]); });
       await esperar(function () { return !animando(); });
     } catch (e) { throw e instanceof Tempo ? new Falha("o portal não confirmou o salvamento") : e; }
+    finally { salvando = false; }
     fichas++; contar();
     dizer("ok", "Ficha " + fichas + " salva (" + corrigidas + " correções).");
   }
@@ -226,21 +244,26 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
       try { await esperar(function () { return achar(X.ferramentas); }); }
       catch (e) { throw e instanceof Tempo ? new FalhaLogin(recusado) : e; }
     }
-    // Logo após o login o menu ainda está sendo montado e o clique pode se perder.
-    for (var n = 0; n < 3; n++) {
+    // Logo após o login o menu ainda está sendo montado e o clique pode se
+    // perder, ou a lista abrir e sumir. Só segue quando ela continuar aberta.
+    for (var n = 0; n < 4; n++) {
+      var endereco = location.href;
+      var abriu = function () { return location.href !== endereco || achar(X.lista); };
       await clicar(X.ferramentas);
       await clicar(X.fichaOperador);
-      try { await esperar(function () { return achar(X.inserir); }, 8); break; }
+      try { await esperar(abriu, 4); }
       catch (e) { if (!(e instanceof Tempo)) throw e; }
+      await dormir(1000);
+      if (abriu()) break;
     }
     dizer("ok", "Login realizado.");
   }
 
   async function percorrer() {
     for (;;) {
-      await ponto();
-      try { await esperar(function () { return achar(X.inserir); }, 20); }
+      try { await esperar(function () { return fichaAberta() || achar(X.inserir); }, 20); }
       catch (e) {
+        if (e instanceof Retomar) continue;
         if (!(e instanceof Tempo)) throw e;
         dizer("aviso", "Nenhuma ficha pendente na lista. Ajuste o filtro no portal e toque em Continuar, ou toque em Parar.");
         await aguardarUsuario();
@@ -249,6 +272,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
       try { await processarFicha(); }
       catch (e) {
         if (e instanceof Cancelado) throw e;
+        if (e instanceof Retomar) continue;
         dizer("erro", "Ficha não concluída: " + (e.texto || (e instanceof Tempo ? "o portal não respondeu" : e.message)));
         dizer("aviso", "Volte para a lista de fichas no portal e toque em Continuar.");
         await aguardarUsuario();
@@ -261,11 +285,13 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
       if (estado !== "ocioso") return;
       dados = novos; avisar = funcao;
       fichas = novos.fichas || 0; linhas = novos.linhas || 0;
-      parou = pausado = false; liberar = null;
+      parou = pausado = salvando = false; liberar = null;
       estado = "abrindo";
       try {
         await entrar();
-        mudar("executando");
+        // Pausa obrigatória: só o usuário sabe quais fichas devem ser abertas.
+        dizer("aviso", "Coloque os filtros no portal e depois toque em Continuar para começar a abrir as fichas.");
+        await aguardarUsuario();
         await percorrer();
       } catch (e) {
         if (e instanceof Cancelado) dizer("info", "Execução encerrada.");

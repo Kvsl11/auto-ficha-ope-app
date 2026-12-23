@@ -3,7 +3,7 @@
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <LinearLayout android:layout_width="match_parent" android:layout_height="56dp"
+    <LinearLayout android:id="@+id/topo" android:layout_width="match_parent" android:layout_height="56dp"
         android:background="@color/mata" android:gravity="center_vertical"
         android:paddingStart="18dp" android:paddingEnd="18dp">
         <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
@@ -71,23 +71,40 @@
 
     <LinearLayout android:id="@+id/execucao" android:layout_width="match_parent" android:layout_height="0dp"
         android:layout_weight="1" android:orientation="vertical" android:visibility="gone">
-        <TextView android:id="@+id/estado" style="@style/Titulo" android:textSize="21sp" android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="12dp"/>
-        <TextView android:id="@+id/numeros" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:paddingStart="16dp" android:paddingEnd="16dp" android:textColor="@color/suave" android:textSize="15sp"/>
-        <!-- Durante a pausa, o cartão de preenchimento vem para cá. -->
-        <FrameLayout android:id="@+id/ajuste" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:paddingStart="16dp" android:paddingEnd="16dp"/>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="12dp" android:paddingBottom="12dp">
-            <Button android:id="@+id/pausar" style="@style/Botao" android:layout_width="0dp" android:layout_height="52dp" android:layout_weight="2" android:text="Pausar"/>
-            <Button android:id="@+id/parar" style="@style/Botao" android:layout_width="0dp" android:layout_height="52dp" android:layout_weight="1"
-                android:layout_marginStart="10dp" android:background="@drawable/botao_parar" android:text="Parar"/>
+        <LinearLayout android:id="@+id/resumo" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="10dp" android:paddingBottom="10dp">
+            <TextView android:id="@+id/estado" style="@style/Titulo" android:textSize="20sp"/>
+            <TextView android:id="@+id/numeros" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="@color/suave" android:textSize="15sp"/>
+            <TextView android:id="@+id/instrucao" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" android:padding="12dp" android:background="@color/ambar_claro"
+                android:textColor="@color/ambar" android:textSize="16sp" android:visibility="gone"/>
+            <TextView android:id="@+id/ajustar" android:layout_width="wrap_content" android:layout_height="48dp"
+                android:gravity="center_vertical" android:text="Alterar modo ou valores" android:textColor="@color/verde_escuro"
+                android:textSize="16sp" android:textStyle="bold" android:visibility="gone"/>
         </LinearLayout>
-        <FrameLayout android:id="@+id/portal" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="3" android:background="#FFFFFF"/>
+
+        <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="5">
+            <FrameLayout android:id="@+id/portal" android:layout_width="match_parent" android:layout_height="match_parent" android:background="#FFFFFF"/>
+            <!-- Enquanto o robô trabalha, segura os toques para não atrapalhá-lo. -->
+            <View android:id="@+id/protecao" android:layout_width="match_parent" android:layout_height="match_parent"
+                android:contentDescription="Portal, com o robô trabalhando"/>
+        </FrameLayout>
         <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/linha"/>
-        <ScrollView android:id="@+id/rolagem" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="2">
+        <ScrollView android:id="@+id/rolagem" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
             <TextView android:id="@+id/registro" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:padding="14dp" android:textSize="14sp" android:lineSpacingExtra="3dp"/>
+                android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="8dp" android:paddingBottom="8dp"
+                android:textSize="14sp" android:lineSpacingExtra="3dp"/>
         </ScrollView>
+        <TextView android:id="@+id/linha_cheia" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="6dp" android:textSize="14sp"
+            android:singleLine="true" android:ellipsize="end" android:textColor="@color/suave" android:visibility="gone"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="8dp">
+            <Button android:id="@+id/pausar" style="@style/Botao" android:layout_width="0dp" android:layout_height="52dp" android:layout_weight="1"/>
+            <Button android:id="@+id/parar" style="@style/Botao" android:layout_width="wrap_content" android:layout_height="52dp"
+                android:layout_marginStart="8dp" android:background="@drawable/botao_parar" android:text="Parar"/>
+            <ImageButton android:id="@+id/girar" style="@style/Icone" android:src="@drawable/girar" android:contentDescription="Girar a tela" android:visibility="gone"/>
+            <ImageButton android:id="@+id/expandir" style="@style/Icone" android:src="@drawable/expandir" android:contentDescription="Portal em tela cheia"/>
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

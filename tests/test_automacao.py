@@ -48,6 +48,12 @@ class Execucao:
         self.driver = webdriver.Chrome(options=opcoes)
         return self.driver
 
+    def comecar(self, dados):
+        """Inicia e passa pela pausa dos filtros."""
+        self.robo.iniciar(dados)
+        self.ate(automacao.AGUARDANDO)
+        self.robo.continuar(dados)
+
     def ate(self, estado, limite=50):
         fim = time.monotonic() + limite
         while self.robo.estado != estado:
@@ -75,7 +81,7 @@ def executar(portal):
 
 def test_zeradas_preenche_todas_as_fichas(executar):
     e = executar("?fichas=2")
-    e.robo.iniciar(DADOS)
+    e.comecar(DADOS)
     e.ate(automacao.AGUARDANDO)
     assert e.salvas() == [[[7, 8, 9]] * 3] * 2
     assert e.robo.fichas == 2
@@ -83,16 +89,29 @@ def test_zeradas_preenche_todas_as_fichas(executar):
     e.ate(automacao.OCIOSO, 10)
 
 
+def test_espera_o_usuario_filtrar_antes_de_abrir_fichas(executar):
+    e = executar("?fichas=2&filtro=1")
+    e.robo.iniciar(DADOS)
+    e.ate(automacao.AGUARDANDO)
+    assert "filtros" in e.logs[-1]
+    e.driver.find_element("id", "filtrar").click()
+    time.sleep(2.5)  # a lista já apareceu, mas ele não pode começar sozinho
+    assert e.robo.estado == automacao.AGUARDANDO and e.robo.linhas == 0
+    e.robo.continuar(DADOS)
+    e.ate(automacao.AGUARDANDO)
+    assert e.robo.fichas == 2
+
+
 def test_menu_redesenhado_depois_do_login(executar):
     e = executar("?fichas=1&instavel=1")
-    e.robo.iniciar(DADOS)
+    e.comecar(DADOS)
     e.ate(automacao.AGUARDANDO)
     assert e.salvas() == [[[7, 8, 9]] * 3]
 
 
 def test_parciais_copia_vizinhos_e_ignora_linha_vazia(executar):
     e = executar("?modo=parciais&fichas=1&aba=1")
-    e.robo.iniciar(Dados("user", "certa", automacao.PARCIAIS, tela_cheia=False))
+    e.comecar(Dados("user", "certa", automacao.PARCIAIS, tela_cheia=False))
     e.ate(automacao.AGUARDANDO)
     certa = [[101, 2, 33]] * 3 + [["", "", ""]] + [[101, 2, 33]]
     assert e.salvas() == [certa, certa]  # as duas abas
@@ -100,7 +119,7 @@ def test_parciais_copia_vizinhos_e_ignora_linha_vazia(executar):
 
 def test_pausar_congela_e_continuar_usa_valores_novos(executar):
     e = executar("?fichas=2")
-    e.robo.iniciar(DADOS)
+    e.comecar(DADOS)
     e.ate(automacao.EXECUTANDO)
     e.robo.pausar()
     time.sleep(1.5)  # a linha que já estava em andamento pode terminar
@@ -114,7 +133,7 @@ def test_pausar_congela_e_continuar_usa_valores_novos(executar):
 
 def test_parar_responde_rapido(executar):
     e = executar("?travar=1")
-    e.robo.iniciar(DADOS)
+    e.comecar(DADOS)
     e.ate(automacao.EXECUTANDO)
     time.sleep(3)  # preso esperando o portal salvar
     e.robo.parar()
@@ -133,7 +152,7 @@ def test_senha_errada_avisa(executar, monkeypatch):
 
 def test_chrome_fechado_pelo_usuario(executar):
     e = executar("?travar=1")
-    e.robo.iniciar(DADOS)
+    e.comecar(DADOS)
     e.ate(automacao.EXECUTANDO)
     time.sleep(2)
     e.driver.quit()

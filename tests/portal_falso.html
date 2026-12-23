@@ -7,6 +7,7 @@ const modo = q.get("modo") || "zeradas";
 const novas = () => modo === "zeradas"
   ? [[0,0,0],[0,0,0],[0,0,0]]
   : [[0,0,0],[101,2,33],[101,0,33],["","",""],[0,0,0]];
+let filtrado = !q.get("filtro");  // ?filtro=1: a lista só aparece depois de filtrar
 let fichas = +(q.get("fichas") || 2), salvas = [], linhas, sel, pagina2;
 const r = document.getElementById("r");
 const casca = t => `<div><div><div>${t}</div></div></div>`;
@@ -18,8 +19,8 @@ function login(){ r.innerHTML = casca(`<div><form onsubmit="return false"><field
 // dados nesse intervalo se perdem, como acontece no portal real.
 function entrar(){ lista(); if(q.get("instavel")){ const t=setInterval(()=>lista(),1); setTimeout(()=>clearInterval(t),2500); } }
 const menu = `<aside id="left-panel"><div><nav><ul>${"<li></li>".repeat(9)}<li><a>F</a><ul><li><a onclick="lista(1)">Ficha</a></li></ul></li></ul></nav></div></aside>`;
-function lista(mostrar){ r.innerHTML = menu + `<div class="router-animation-container"></div><table id="maintable"><tbody></tbody></table>`;
- if(mostrar) setTimeout(()=>{ if(fichas>0) document.querySelector("#maintable tbody").innerHTML =
+function lista(mostrar){ r.innerHTML = menu + `<div class="router-animation-container"></div>` + (mostrar ? `<button id="filtrar" onclick="filtrado=true;lista(1)">Filtrar</button><table id="maintable"><tbody></tbody></table>` : "");
+ if(mostrar && filtrado) setTimeout(()=>{ if(fichas>0) document.querySelector("#maintable tbody").innerHTML =
   `<tr>${"<td>x</td>".repeat(11)}<td><button onclick="abrir()">+</button></td></tr>`; }, 600); }
 function abrir(){ linhas = novas(); sel = new Set(); pagina2 = false; ficha(); }
 function ficha(){ r.innerHTML = casca(`<div>t</div><div><form onsubmit="return false"><div><div><input id="fazenda"><input id="zona"></div><div><input id="talhao"></div><div><button onclick="alterar()">Alterar</button></div></div></form></div>

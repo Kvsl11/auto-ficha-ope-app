@@ -40,8 +40,30 @@ def ate(d, estado, limite=45):
         time.sleep(0.05)
 
 
+CONTINUAR = "roboAutoFicha.continuar({modo: arguments[0], valores: arguments[1]})"
+
+
+def comecar(d, consulta, modo="zeradas", valores=("7", "8", "9")):
+    """Inicia e passa pela pausa dos filtros."""
+    abrir(d, consulta, modo, valores)
+    ate(d, "aguardando")
+    d.execute_script(CONTINUAR, modo, list(valores))
+
+
+def test_espera_o_usuario_filtrar(navegador):
+    abrir(navegador, "?fichas=2&filtro=1")
+    eventos = ate(navegador, "aguardando")
+    assert "filtros" in [v for t, v in eventos if t == "log"][-1][1]
+    navegador.find_element("id", "filtrar").click()
+    time.sleep(2.5)
+    assert len(navegador.execute_script("return ev")) == len(eventos)
+    navegador.execute_script(CONTINUAR, "zeradas", ["7", "8", "9"])
+    ate(navegador, "aguardando")
+    assert len(navegador.execute_script("return salvas")) == 2
+
+
 def test_zeradas(navegador):
-    abrir(navegador, "?fichas=2")
+    comecar(navegador, "?fichas=2")
     eventos = ate(navegador, "aguardando")
     assert navegador.execute_script("return salvas") == [[[7, 8, 9]] * 3] * 2
     assert [v for t, v in eventos if t == "contadores"][-1][0] == 2
@@ -50,20 +72,48 @@ def test_zeradas(navegador):
 
 
 def test_parciais_duas_abas(navegador):
-    abrir(navegador, "?modo=parciais&fichas=1&aba=1", "parciais", ("", "", ""))
+    comecar(navegador, "?modo=parciais&fichas=1&aba=1", "parciais", ("", "", ""))
     ate(navegador, "aguardando")
     certa = [[101, 2, 33]] * 3 + [["", "", ""]] + [[101, 2, 33]]
     assert navegador.execute_script("return salvas") == [certa, certa]
 
 
 def test_menu_instavel_depois_do_login(navegador):
-    abrir(navegador, "?fichas=1&instavel=1")
+    comecar(navegador, "?fichas=1&instavel=1")
+    ate(navegador, "aguardando")
+    assert navegador.execute_script("return salvas") == [[[7, 8, 9]] * 3]
+
+
+def test_assumir_o_controle_no_meio_da_ficha(navegador):
+    comecar(navegador, "?fichas=2")
+    fim = time.monotonic() + 20
+    while not navegador.execute_script("return !!document.getElementById('talhao')"):
+        assert time.monotonic() < fim
+    navegador.execute_script("roboAutoFicha.pausar()")
+    time.sleep(0.5)
+    # A pessoa termina e salva esta ficha com as próprias mãos.
+    navegador.execute_script("linhas = [[1, 1, 1], [1, 1, 1], [1, 1, 1]]; salvar()")
+    time.sleep(1.5)
+    assert len(navegador.execute_script("return salvas")) == 1  # o robô esperou
+    navegador.execute_script(CONTINUAR, "zeradas", ["7", "8", "9"])
+    ate(navegador, "aguardando")
+    assert navegador.execute_script("return salvas") == [[[1, 1, 1]] * 3, [[7, 8, 9]] * 3]
+
+
+def test_continuar_com_a_ficha_ainda_aberta(navegador):
+    comecar(navegador, "?fichas=1")
+    fim = time.monotonic() + 20
+    while not navegador.execute_script("return sel && sel.size > 0"):
+        assert time.monotonic() < fim
+    navegador.execute_script("roboAutoFicha.pausar()")
+    time.sleep(1)
+    navegador.execute_script(CONTINUAR, "zeradas", ["7", "8", "9"])
     ate(navegador, "aguardando")
     assert navegador.execute_script("return salvas") == [[[7, 8, 9]] * 3]
 
 
 def test_pausar_e_continuar_com_valores_novos(navegador):
-    abrir(navegador, "?fichas=2")
+    comecar(navegador, "?fichas=2")
     ate(navegador, "executando")
     navegador.execute_script("roboAutoFicha.pausar()")
     time.sleep(1.5)

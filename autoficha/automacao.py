@@ -46,6 +46,7 @@ X_SENHA = "/html/body/div[1]/div/div/div/div/form/fieldset/section[2]/label[2]/i
 X_LOGIN = "/html/body/div[1]/div/div/div/div/form/footer/button"
 X_FERRAMENTAS = '//*[@id="left-panel"]/div/nav/ul/li[10]/a'
 X_FICHA_OPERADOR = '//*[@id="left-panel"]/div/nav/ul/li[10]/ul/li[1]/a'
+X_LISTA = '//*[@id="maintable"]'
 X_INSERIR = '//*[@id="maintable"]/tbody/tr[1]/td[12]/button'
 X_TABELA = "/html/body/div[1]/div/div/div/div[3]/div[1]/table/tbody"
 X_SELECIONAR_TODAS = (
@@ -292,7 +293,7 @@ class Automacao:
             self._dizer("info", "Abrindo o Chrome...")
             self._driver = self._criar_driver(self._dados, self._dizer, self._parar)
             self._entrar()
-            self._mudar_estado(EXECUTANDO)
+            self._aguardar_filtros()
             self._percorrer_fichas()
         except Cancelado:
             self._dizer("info", "Execução encerrada pelo usuário.")
@@ -349,15 +350,31 @@ class Automacao:
 
     def _abrir_lista(self):
         # Logo após o login o menu ainda está sendo montado e o clique pode se
-        # perder; se a lista não aparecer, clica de novo.
-        for _ in range(3):
+        # perder, ou a lista abrir e sumir. Só segue quando ela continuar aberta.
+        for _ in range(4):
+            endereco = self._driver.current_url
+
+            def abriu(driver):
+                return driver.current_url != endereco or driver.find_elements(By.XPATH, X_LISTA)
+
             self._clicar(X_FERRAMENTAS)
             self._clicar(X_FICHA_OPERADOR)
             try:
-                self._esperar(lambda d: d.find_elements(By.XPATH, X_INSERIR), 8)
-                return
+                self._esperar(abriu, 4)
             except TimeoutException:
-                pass  # menu refeito ou nenhuma ficha pendente
+                pass
+            self._dormir(1)
+            if abriu(self._driver):
+                return
+
+    def _aguardar_filtros(self):
+        """Pausa obrigatória: só o usuário sabe quais fichas devem ser abertas."""
+        self._dizer(
+            "aviso",
+            "Coloque os filtros no portal e depois clique em Continuar "
+            "para começar a abrir as fichas.",
+        )
+        self._aguardar_usuario()
 
     def _percorrer_fichas(self):
         while True:
@@ -515,7 +532,7 @@ class Automacao:
             )
 
         def saiu_da_ficha(driver):
-            return animando(driver) or not driver.find_elements(By.XPATH, X_SALVAR)
+            return animando(driver) or not driver.find_elements(By.XPATH, X_CAMPOS[0])
 
         try:
             self._esperar(saiu_da_ficha)

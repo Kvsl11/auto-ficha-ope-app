@@ -4,6 +4,8 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -31,9 +33,11 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -63,9 +67,9 @@ public class Tela extends Activity implements Vigia.Ouvinte {
     private TextView faixa, estadoTexto, numeros, registro;
     private Button iniciar, pausar;
 
-    private String estado = "ocioso";
+    private String estado = "ocioso", ultimoErro = "", ultimoAviso = "";
     private String usuarioAtual, senhaAtual;
-    private boolean loginEnviado, bloqueado;
+    private boolean loginEnviado, bloqueado, cheia;
     private int fichas, linhas;
     private long comeco;
     private final SpannableStringBuilder texto = new SpannableStringBuilder();
@@ -114,6 +118,18 @@ public class Tela extends Activity implements Vigia.Ouvinte {
             if (estado.equals("executando")) js("roboAutoFicha.pausar()");
             else continuar();
         });
+        findViewById(R.id.protecao).setOnClickListener(v -> {
+            if (estado.equals("executando")) {
+                Toast.makeText(this, "Para mexer no portal, toque em Assumir controle.", Toast.LENGTH_SHORT).show();
+            }
+        });
+        findViewById(R.id.ajustar).setOnClickListener(v -> ajustarValores());
+        findViewById(R.id.expandir).setOnClickListener(v -> telaCheia(!cheia));
+        findViewById(R.id.girar).setOnClickListener(v -> {
+            boolean deitada = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+            setRequestedOrientation(deitada ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        });
         findViewById(R.id.parar).setOnClickListener(v -> encerrar("Execução encerrada."));
         vigia = new Vigia(this);
     }
@@ -128,7 +144,8 @@ public class Tela extends Activity implements Vigia.Ouvinte {
 
     @Override
     public void onBackPressed() {
-        if (estado.equals("ocioso")) super.onBackPressed();
+        if (cheia) telaCheia(false);
+        else if (estado.equals("ocioso")) super.onBackPressed();
         else new AlertDialog.Builder(this)
                 .setMessage("Parar o preenchimento das fichas?")
                 .setPositiveButton("Parar", (d, b) -> encerrar("Execução encerrada."))
@@ -358,21 +375,30 @@ public class Tela extends Activity implements Vigia.Ouvinte {
 
         findViewById(R.id.formulario).setVisibility(parado ? View.VISIBLE : View.GONE);
         findViewById(R.id.execucao).setVisibility(parado ? View.GONE : View.VISIBLE);
-        moverPreenchimento(novo.equals("pausado") ? R.id.ajuste : R.id.cartao_fichas);
         if (parado) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         switch (novo) {
             case "abrindo": estadoTexto.setText("Abrindo o portal"); break;
             case "executando": estadoTexto.setText("Executando"); break;
-            case "pausado": estadoTexto.setText("Pausado"); break;
+            case "pausado": estadoTexto.setText("Você está no controle"); break;
             case "aguardando": estadoTexto.setText("Aguardando você"); break;
             default:
         }
         estadoTexto.setTextColor(getColor(novo.equals("executando") ? R.color.verde : R.color.ambar));
-        pausar.setText(ajustavel ? "Continuar" : "Pausar");
+        pausar.setText(ajustavel ? "Continuar" : "Assumir controle");
         pausar.setEnabled(!novo.equals("abrindo"));
         pausar.setAlpha(novo.equals("abrindo") ? .5f : 1f);
+
+        boolean aguardando = novo.equals("aguardando");
+        TextView instrucao = findViewById(R.id.instrucao);
+        instrucao.setText(ultimoErro.isEmpty() ? ultimoAviso : ultimoErro + "\n" + ultimoAviso);
+        instrucao.setVisibility(aguardando ? View.VISIBLE : View.GONE);
+        findViewById(R.id.ajustar).setVisibility(ajustavel ? View.VISIBLE : View.GONE);
+        findViewById(R.id.protecao).setVisibility(ajustavel ? View.GONE : View.VISIBLE);
+        if (parado) telaCheia(false);
+        else ajustarTela();
+        if (!aguardando) ultimoErro = "";
 
         relogio.removeCallbacksAndMessages(null);
         mostrarNumeros();
@@ -385,22 +411,60 @@ public class Tela extends Activity implements Vigia.Ouvinte {
         }, 1000);
     }
 
-    private void moverPreenchimento(int destino) {
-        ViewGroup novo = findViewById(destino), atual = (ViewGroup) preenchimento.getParent();
-        if (atual == novo) return;
-        atual.removeView(preenchimento);
-        novo.addView(preenchimento);
+    private void telaCheia(boolean ligar) {
+        cheia = ligar;
+        if (!ligar) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        ajustarTela();
+    }
+
+    /** Distribui o espaço: o portal fica com tudo o que os outros não precisam. */
+    private void ajustarTela() {
+        boolean parado = estado.equals("ocioso");
+        boolean robo = estado.equals("executando") || estado.equals("abrindo");
+        findViewById(R.id.topo).setVisibility(parado ? View.VISIBLE : View.GONE);
+        findViewById(R.id.resumo).setVisibility(cheia ? View.GONE : View.VISIBLE);
+        findViewById(R.id.rolagem).setVisibility(robo && !cheia ? View.VISIBLE : View.GONE);
+        findViewById(R.id.linha_cheia).setVisibility(cheia ? View.VISIBLE : View.GONE);
+        findViewById(R.id.girar).setVisibility(cheia ? View.VISIBLE : View.GONE);
+        ImageButton expandir = findViewById(R.id.expandir);
+        expandir.setImageResource(cheia ? R.drawable.reduzir : R.drawable.expandir);
+        expandir.setContentDescription(cheia ? "Sair da tela cheia" : "Portal em tela cheia");
+    }
+
+    /** Mostra o mesmo formulário de preenchimento em uma janela, durante a execução. */
+    private void ajustarValores() {
+        ViewGroup origem = (ViewGroup) preenchimento.getParent();
+        origem.removeView(preenchimento);
+        FrameLayout moldura = new FrameLayout(this);
+        int margem = Math.round(20 * getResources().getDisplayMetrics().density);
+        moldura.setPadding(margem, 0, margem, 0);
+        moldura.addView(preenchimento);
+        ScrollView rolavel = new ScrollView(this);
+        rolavel.addView(moldura);
+        new AlertDialog.Builder(this)
+                .setTitle("Modo e valores")
+                .setView(rolavel)
+                .setPositiveButton("Pronto", null)
+                .setOnDismissListener(d -> {
+                    moldura.removeView(preenchimento);
+                    origem.addView(preenchimento);
+                })
+                .show();
     }
 
     private void mostrarNumeros() {
         long s = (SystemClock.elapsedRealtime() - comeco) / 1000;
         numeros.setText(String.format(Locale.ROOT, "Fichas salvas: %d    Linhas: %d    %02d:%02d:%02d",
                 fichas, linhas, s / 3600, s / 60 % 60, s % 60));
+        ((TextView) findViewById(R.id.linha_cheia)).setText(
+                estadoTexto.getText() + "    Fichas salvas: " + fichas + "    Linhas: " + linhas);
     }
 
     private void registrar(String nivel, String mensagem) {
         int cor = getColor(nivel.equals("ok") ? R.color.verde : nivel.equals("erro") ? R.color.vermelho
                 : nivel.equals("aviso") ? R.color.ambar : R.color.suave);
+        if (nivel.equals("erro")) ultimoErro = mensagem;
+        if (nivel.equals("aviso")) ultimoAviso = mensagem;
         int inicio = texto.length();
         texto.append(new SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new Date()))
                 .append("  ").append(mensagem).append("\n");

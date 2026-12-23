@@ -100,7 +100,7 @@ jobs:
   # Só publica se os testes passaram e VERSAO mudou. O release nasce como
   # rascunho e só aparece para as máquinas depois que todos os arquivos subiram.
   publicar:
-    needs: gerar
+    needs: [gerar, android]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     concurrency: release
@@ -117,6 +117,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: AutoFichaOPE-linux
+          path: saida
+      - uses: actions/download-artifact@v4
+        continue-on-error: true  # só falta se o APK desta versão não foi gerado
+        with:
+          name: AutoFichaOPE-android
           path: saida
       - run: python3 ferramentas/manifesto.py saida
       - run: |
