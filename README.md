@@ -44,9 +44,17 @@ O app fica em `android/` e usa o mesmo número de versão. Ele abre o portal den
 roda `android/app/src/main/assets/robo.js`, que segue os mesmos passos de
 `autoficha/automacao.py`. Se o portal mudar, corrija os dois arquivos.
 
-O APK só é gerado se existir o secret `ANDROID_CHAVE_BASE64` (Settings > Secrets and
-variables > Actions). Guarde uma cópia dessa chave fora do GitHub: sem ela, os celulares
-não aceitam atualizar o app já instalado.
+O APK publicado é o de `android/publicado`, já assinado. Ao mudar a versão, gere outro com
+a mesma chave e troque o arquivo:
+
+```
+cd android
+ANDROID_CHAVE=/caminho/chave.jks ./gradlew assembleRelease
+cp app/build/outputs/apk/release/app-release.apk publicado/AutoFichaOPE-android.apk
+```
+
+Opcional: com a chave no secret `ANDROID_CHAVE_BASE64`, o GitHub faz isso sozinho. Nunca
+coloque a chave no repositório.
 
 ## Bloquear o uso
 

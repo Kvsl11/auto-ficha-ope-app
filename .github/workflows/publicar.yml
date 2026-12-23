@@ -68,8 +68,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: telas-android, path: telas/, if-no-files-found: ignore }
-      # Sem a chave, o APK não é gerado: o Android só aceita atualizar um app
-      # assinado sempre com a mesma chave.
+      # O Android só aceita atualizar um app assinado sempre com a mesma chave.
+      # Com o secret ANDROID_CHAVE_BASE64, o APK é gerado e assinado aqui. Sem
+      # ele, vale o APK já assinado de android/publicado, se for desta versão.
       - name: Gerar o APK assinado
         if: env.CHAVE_BASE64 != '' && github.event_name != 'pull_request'
         env:
@@ -81,9 +82,20 @@ jobs:
           mkdir saida
           cp android/app/build/outputs/apk/release/app-release.apk saida/AutoFichaOPE-android.apk
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs saida/AutoFichaOPE-android.apk
+      - name: Usar o APK já assinado
+        if: env.CHAVE_BASE64 == ''
+        run: |
+          apk=android/publicado/AutoFichaOPE-android.apk
+          ferramentas=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          versao=$(python3 -c "from autoficha import VERSAO; print(VERSAO)")
+          if "$ferramentas/aapt2" dump badging "$apk" | grep -q "versionName='$versao'"; then
+            "$ferramentas/apksigner" verify "$apk"
+            mkdir saida && cp "$apk" saida/
+          else
+            echo "::warning::android/publicado não tem o APK da versão $versao; o Android fica de fora."
+          fi
       - uses: actions/upload-artifact@v4
-        if: env.CHAVE_BASE64 != '' && github.event_name != 'pull_request'
-        with: { name: AutoFichaOPE-android, path: saida/ }
+        with: { name: AutoFichaOPE-android, path: saida/, if-no-files-found: ignore }
 
   # Só publica se os testes passaram e VERSAO mudou. O release nasce como
   # rascunho e só aparece para as máquinas depois que todos os arquivos subiram.
