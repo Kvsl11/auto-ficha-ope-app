@@ -1,0 +1,69 @@
+name: Testar migração
+
+on:
+  push:
+    branches: [main]
+    paths: ["migracao/**", ".github/workflows/migracao.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      # A pasta exatamente como está nas máquinas, com o Python antigo dentro.
+      - uses: actions/checkout@v4
+        with:
+          repository: Kvsl11/auto_fix_sgpa
+          ref: 2977fc73331042432242dfd8ebc5fa8c37e7d3c6
+          path: antigo
+      - name: Instala o app novo, leva a senha e reabre pelo atalho antigo
+        shell: bash
+        run: |
+          cp migracao/main.py antigo/App/main.py
+          python - <<'PY'
+          import json, os, pathlib, subprocess, time
+
+          app = pathlib.Path("antigo/App").resolve()
+          novo = pathlib.Path(os.environ["LOCALAPPDATA"], "AutoFichaOPE")
+          senha_antiga = app / "credenciais.json"
+          senha_antiga.write_text(json.dumps({"usuario": "maria", "senha": "teste"}))
+          python = str(app / "Python313" / "python.exe")
+
+          def log():
+              arquivo = novo / "autoficha.log"
+              return arquivo.read_text("utf-8") if arquivo.exists() else ""
+
+          def esperar(condicao, texto):
+              limite = time.time() + 150
+              while not condicao():
+                  if time.time() > limite:
+                      erro = app / "migracao.log"
+                      raise SystemExit(f"FALHOU: {texto}\n{log()}\n{erro.read_text() if erro.exists() else ''}")
+                  time.sleep(0.5)
+
+          def fechar():
+              subprocess.run(["taskkill", "/f", "/im", "AutoFichaOPE.exe"], capture_output=True)
+              time.sleep(2)
+
+          subprocess.run([python, "main.py"], cwd=app, check=True, timeout=200)
+          esperar(lambda: log().count("Iniciando") >= 2, "não instalou")
+          time.sleep(5)
+          assert not (app / "migracao.log").exists(), (app / "migracao.log").read_text()
+          assert "importadas" in log() and not senha_antiga.exists(), log()
+          assert (novo / "credenciais.dat").exists() and "Traceback" not in log(), log()
+
+          fechar()
+          antes = log().count("Iniciando")
+          subprocess.run([python, "main.py"], cwd=app, check=True, timeout=60)
+          esperar(lambda: log().count("Iniciando") > antes, "atalho antigo não abriu o app novo")
+          fechar()
+          print(log())
+          print("OK: migrou, levou a senha e o atalho antigo abre o app novo")
+          PY

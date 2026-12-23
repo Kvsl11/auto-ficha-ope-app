@@ -14,12 +14,15 @@ import os
 import ssl
 import subprocess
 import sys
+import threading
+import tkinter as tk
 import urllib.request
+from tkinter import messagebox, ttk
 
 REPO_NOVO = "Kvsl11/auto-ficha-ope-app"
 VERSAO_ANTIGA = (
     "https://raw.githubusercontent.com/Kvsl11/auto_fix_sgpa/"
-    "2977fc7/main.py"
+    "2977fc73331042432242dfd8ebc5fa8c37e7d3c6/main.py"
 )
 ULTIMO = f"https://github.com/{REPO_NOVO}/releases"
 
@@ -48,7 +51,8 @@ def migrar():
     conteudo = baixar(f"{ULTIMO}/download/v{dados['versao']}/AutoFichaOPE.exe")
     if hashlib.sha256(conteudo).hexdigest() != dados["sha256"]:
         raise RuntimeError("arquivo baixado está corrompido")
-    baixado = os.path.join(PASTA_ANTIGA, "AutoFichaOPE.exe")
+    # Nome único: a pessoa pode clicar duas vezes no atalho.
+    baixado = os.path.join(PASTA_ANTIGA, f"AutoFichaOPE-{os.getpid()}.exe")
     with open(baixado, "wb") as arquivo:
         arquivo.write(conteudo)
     subprocess.Popen(
@@ -71,10 +75,17 @@ def registrar(erro):
         f.write(f"{erro!r}\n")
 
 
-def main():
-    if os.path.exists(INSTALADO):
-        subprocess.Popen([INSTALADO], cwd=PASTA_NOVA)
-        return
+def apagar_baixados():
+    for nome in os.listdir(PASTA_ANTIGA):
+        if nome.startswith("AutoFichaOPE-") and nome.endswith(".exe"):
+            try:
+                os.remove(os.path.join(PASTA_ANTIGA, nome))
+            except OSError:
+                pass  # ainda em uso
+
+
+def executar():
+    """Devolve a mensagem de erro, ou None se algum app foi aberto."""
     try:
         migrar()
     except Exception as erro:
@@ -83,16 +94,48 @@ def main():
             abrir_antigo()
         except Exception as erro2:
             registrar(erro2)
-            import tkinter as tk
-            from tkinter import messagebox
+            return "Não foi possível abrir o app. Verifique a internet e tente de novo."
+    return None
 
-            raiz = tk.Tk()
-            raiz.withdraw()
-            messagebox.showerror(
-                "AUTO. FICHA - OPE",
-                "Não foi possível abrir o app. Verifique a internet e tente de novo.",
-            )
-            raiz.destroy()
+
+def main():
+    if os.path.exists(INSTALADO):
+        subprocess.Popen([INSTALADO], cwd=PASTA_NOVA)
+        apagar_baixados()
+        return
+
+    janela = tk.Tk()
+    janela.title("AUTO. FICHA - OPE")
+    janela.resizable(False, False)
+    tk.Label(
+        janela,
+        text="Instalando a nova versão do app.\nIsso acontece só uma vez e pode levar alguns minutos.",
+        font=("Segoe UI", 11),
+        padx=32,
+        pady=18,
+    ).pack()
+    barra = ttk.Progressbar(janela, mode="indeterminate", length=320)
+    barra.pack(padx=32, pady=(0, 24))
+    barra.start(12)
+    janela.eval("tk::PlaceWindow . center")
+
+    resultado = []
+    tarefa = threading.Thread(target=lambda: resultado.append(executar()), daemon=True)
+    tarefa.start()
+
+    def conferir():
+        if tarefa.is_alive():
+            janela.after(200, conferir)
+            return
+        janela.withdraw()
+        if resultado and resultado[0]:
+            messagebox.showerror("AUTO. FICHA - OPE", resultado[0])
+        janela.destroy()
+
+    conferir()
+    # Fechar a janela no meio não pode deixar uma instalação pela metade.
+    janela.protocol("WM_DELETE_WINDOW", janela.iconify)
+    janela.mainloop()
 
 
 if __name__ == "__main__":
