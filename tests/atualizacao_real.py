@@ -47,6 +47,8 @@ def gerar(pasta, versao, servidor):
     return fonte, subprocess.Popen(
         [sys.executable, "-m", "PyInstaller", "--log-level", "ERROR", "AutoFichaOPE.spec"],
         cwd=fonte,
+        # As duas versões são geradas ao mesmo tempo: cada uma com o seu cache.
+        env={**os.environ, "PYINSTALLER_CONFIG_DIR": str(fonte / "cache")},
     )
 
 
