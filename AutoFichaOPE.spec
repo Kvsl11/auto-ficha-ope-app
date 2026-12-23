@@ -1,4 +1,4 @@
-# Gera um único AutoFichaOPE.exe, com Python e bibliotecas dentro.
+# Gera um único arquivo, com Python e bibliotecas dentro. No Mac, também o .app.
 # Uso: pyinstaller AutoFichaOPE.spec
 import re
 import sys
@@ -34,9 +34,9 @@ if sys.platform == "win32":
 
 a = Analysis(
     ["principal.py"],
-    datas=[("recursos/icone.ico", "recursos")],
+    datas=[("recursos/icone.ico", "recursos"), ("recursos/icone.png", "recursos")],
     hiddenimports=["undetected_chromedriver", "setuptools", "distutils", "distutils.version"]
-    + (["win32com.client", "pythoncom"] if sys.platform == "win32" else []),
+    + (["win32com.client", "pythoncom"] if sys.platform == "win32" else ["keyring"]),
     excludes=["pytest", "PIL.ImageQt", "numpy"],
 )
 exe = EXE(
@@ -44,9 +44,18 @@ exe = EXE(
     a.scripts,
     a.binaries,
     a.datas,
-    name="AutoFichaOPE.exe" if sys.platform != "win32" else "AutoFichaOPE",
-    icon="recursos/icone.ico",
+    name="AutoFichaOPE",
+    icon="recursos/icone.ico" if sys.platform == "win32" else None,
     version=propriedades,
     console=False,
     upx=False,
 )
+if sys.platform == "darwin":
+    app = BUNDLE(
+        exe,
+        name="AutoFichaOPE.app",
+        icon="recursos/icone.png",
+        bundle_identifier="io.github.kvsl11.autofichaope",
+        version=versao,
+        info_plist={"CFBundleDisplayName": "AUTO. FICHA - OPE", "NSHighResolutionCapable": True},
+    )

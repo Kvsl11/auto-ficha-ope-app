@@ -1,16 +1,27 @@
 # AUTO. FICHA - OPE
 
-Preenche as fichas do operador no portal. É um único arquivo `AutoFichaOPE.exe`:
-não precisa de Python, de `.bat` nem de permissão de administrador. A máquina só
-precisa ter o Google Chrome.
+Preenche as fichas do operador no portal. É um único programa, sem Python, sem
+`.bat` e sem permissão de administrador. O computador só precisa ter o Google Chrome.
 
-## Instalar em uma máquina
+## Baixar e instalar
 
-1. Baixe o `AutoFichaOPE.exe` na página **Releases** deste repositório.
-2. Abra o arquivo. Ele se instala, cria os atalhos e abre o app.
+Na página [Releases](../../releases/latest):
 
-O arquivo não tem assinatura digital, então o Windows pode mostrar "O Windows
-protegeu o computador". Clique em **Mais informações** e **Executar assim mesmo**.
+| Sistema | Arquivo |
+| --- | --- |
+| Windows 10 ou 11 | `AutoFichaOPE.exe` |
+| Linux (64 bits) | `AutoFichaOPE-linux.tar.gz` |
+| Mac com chip Apple | `AutoFichaOPE-mac-arm64.zip` |
+| Mac com chip Intel | `AutoFichaOPE-mac-intel.zip` |
+
+Extraia, se vier compactado, e abra. Na primeira vez ele se instala sozinho. O programa
+não tem assinatura digital, então o sistema pode pedir confirmação:
+
+- **Windows:** Mais informações > Executar assim mesmo.
+- **Mac:** tente abrir uma vez, depois Ajustes do Sistema > Privacidade e Segurança >
+  Abrir Mesmo Assim.
+
+Os arquivos sem extensão no release são usados pela atualização automática.
 
 ## Publicar uma atualização
 
@@ -18,7 +29,7 @@ protegeu o computador". Clique em **Mais informações** e **Executar assim mesm
 2. Aumente o número em `autoficha/__init__.py`, por exemplo de `5.0.0` para `5.0.1`.
 3. Envie para a branch `main`.
 
-O GitHub testa, gera o `.exe` e publica. Se algum teste falhar, nada é publicado.
+O GitHub testa, gera os programas dos três sistemas e publica. Se algum teste falhar, nada é publicado.
 Cada máquina procura versões novas ao abrir o app e a cada 30 minutos, baixa em
 segundo plano e testa o arquivo antes de trocar. Uma execução em andamento nunca é
 interrompida: a versão nova entra em uso quando o app é reaberto.
@@ -47,9 +58,18 @@ normalmente. Teste em uma máquina antes de publicar para todas.
 
 ## Onde ficam os arquivos
 
-Tudo em `%LOCALAPPDATA%\AutoFichaOPE`: o programa, o log (`autoficha.log`) e as
-credenciais, criptografadas pelo Windows. Para desinstalar, feche o app e apague essa
-pasta e os atalhos.
+- Windows: `%LOCALAPPDATA%\AutoFichaOPE`
+- Linux: `~/.local/share/AutoFichaOPE`
+- Mac: `~/Library/Application Support/AutoFichaOPE`
+
+Ali ficam o programa e o log (`autoficha.log`). A senha é criptografada pelo Windows ou
+guardada no chaveiro do Mac e do Linux. Para desinstalar, feche o app e apague a pasta e
+os atalhos.
+
+## Site
+
+A página de download fica em `docs/` e é publicada pelo GitHub Pages
+(Settings > Pages > Deploy from a branch > `main` e `/docs`).
 
 ## Desenvolver
 

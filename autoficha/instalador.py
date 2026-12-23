@@ -50,8 +50,27 @@ def instalar():
     return destino
 
 
+def _criar_atalho_linux(exe):
+    pasta = Path.home() / ".local" / "share" / "applications"
+    icone = Path(exe).with_name("icone.png")
+    try:
+        pasta.mkdir(parents=True, exist_ok=True)
+        shutil.copy(config.recurso("icone.png"), icone)
+        (pasta / f"{config.NOME}.desktop").write_text(
+            "[Desktop Entry]\nType=Application\n"
+            f'Name={config.TITULO}\nExec="{exe}"\nIcon={icone}\n'
+            "Terminal=false\nCategories=Office;\n",
+            "utf-8",
+        )
+    except OSError:
+        log.exception("Não foi possível criar o atalho")
+
+
 def criar_atalhos(exe):
+    if config.MAC:
+        return  # o AutoFichaOPE.app baixado já serve de atalho
     if not config.WINDOWS:
+        _criar_atalho_linux(exe)
         return
     try:
         import pythoncom

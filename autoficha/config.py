@@ -1,11 +1,23 @@
 """Nomes, caminhos e endereços usados pelo app."""
 
 import os
+import platform
 import sys
 from pathlib import Path
 
 NOME = "AutoFichaOPE"
 TITULO = "AUTO. FICHA - OPE"
+
+WINDOWS = sys.platform == "win32"
+MAC = sys.platform == "darwin"
+
+# Nome do programa no release, um para cada sistema.
+if WINDOWS:
+    ARQUIVO = f"{NOME}.exe"
+elif MAC:
+    ARQUIVO = f"{NOME}-mac-{'arm64' if platform.machine() == 'arm64' else 'intel'}"
+else:
+    ARQUIVO = f"{NOME}-linux"
 
 # O GitHub Actions grava _build.py com o nome real do repositório, então cada
 # .exe procura atualizações no repositório que o publicou. SERVIDOR só muda no
@@ -21,12 +33,11 @@ _GITHUB = _SERVIDOR or "https://github.com"
 _BRUTO = _SERVIDOR or "https://raw.githubusercontent.com"
 
 URL_VERSAO = f"{_GITHUB}/{REPO}/releases/latest/download/versao.json"
-URL_EXE = f"{_GITHUB}/{REPO}/releases/download/v{{versao}}/{NOME}.exe"
+URL_EXE = f"{_GITHUB}/{REPO}/releases/download/v{{versao}}/{ARQUIVO}"
 URL_CONTROLE = f"{_BRUTO}/{REPO}/main/controle.json"
 
 URL_PORTAL = "https://adecoagro.saas-solinftec.com/#!/login/"
 
-WINDOWS = os.name == "nt"
 EMPACOTADO = bool(getattr(sys, "frozen", False))
 
 
@@ -36,6 +47,8 @@ def pasta_app() -> Path:
         pasta = Path(os.environ["AUTOFICHA_PASTA"])
     elif WINDOWS:
         pasta = Path(os.environ["LOCALAPPDATA"]) / NOME
+    elif MAC:
+        pasta = Path.home() / "Library" / "Application Support" / NOME
     else:
         pasta = Path.home() / ".local" / "share" / NOME
     pasta.mkdir(parents=True, exist_ok=True)
@@ -43,7 +56,7 @@ def pasta_app() -> Path:
 
 
 def exe_instalado() -> Path:
-    return pasta_app() / f"{NOME}.exe"
+    return pasta_app() / (f"{NOME}.exe" if WINDOWS else NOME)
 
 
 def recurso(nome: str) -> Path:

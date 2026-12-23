@@ -548,12 +548,27 @@ def navegador_fechado(erro):
 # ---- abertura do Chrome ----
 
 
-def versao_do_chrome():
-    """Versão principal do Chrome instalado no Windows, ou None."""
+def _versao_pelo_programa():
+    import undetected_chromedriver as uc
+
     try:
-        import winreg
-    except ImportError:
+        saida = subprocess.run(
+            [uc.find_chrome_executable(), "--version"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        ).stdout
+        return int(re.search(r"(\d+)\.\d", saida)[1])
+    except (OSError, TypeError, subprocess.TimeoutExpired):
         return None
+
+
+def versao_do_chrome():
+    """Versão principal do Chrome instalado, ou None."""
+    if not config.WINDOWS:
+        return _versao_pelo_programa()
+    import winreg
+
     for raiz in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
         try:
             with winreg.OpenKey(raiz, r"Software\Google\Chrome\BLBeacon") as chave:
@@ -611,8 +626,10 @@ def abrir_chrome(dados, dizer, parar):
     def reserva():
         return webdriver.Chrome(options=_opcoes(webdriver.ChromeOptions, dados))
 
+    # No Mac, só o driver padrão tem versão para processadores Apple.
+    ordem = (reserva, reserva, principal) if config.MAC else (principal, principal, reserva)
     ultimo = None
-    for numero, abrir in enumerate((principal, principal, reserva), start=1):
+    for numero, abrir in enumerate(ordem, start=1):
         if parar.is_set():
             raise Cancelado
         try:

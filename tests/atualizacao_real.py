@@ -24,6 +24,11 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 REPO = "teste/teste"
 ANTIGA, NOVA = "5.0.0", "99.0.0"
+sys.path.insert(0, str(RAIZ))
+
+from autoficha import config  # noqa: E402
+
+PROGRAMA = config.exe_instalado().name
 
 
 def gerar(pasta, versao, servidor):
@@ -49,12 +54,7 @@ def fechar_apps(app):
     if os.name == "nt":
         subprocess.run(["taskkill", "/f", "/im", app.name], capture_output=True)
         return
-    for processo in Path("/proc").glob("[0-9]*"):
-        try:
-            if app.name in os.readlink(processo / "exe"):
-                os.kill(int(processo.name), 9)
-        except OSError:
-            pass
+    subprocess.run(["pkill", "-9", "-f", str(app)])
 
 
 def main():
@@ -71,24 +71,24 @@ def main():
     exes = {}
     for versao, (fonte, processo) in builds.items():
         assert processo.wait() == 0, f"falhou ao gerar {versao}"
-        exes[versao] = fonte / "dist" / "AutoFichaOPE.exe"
+        exes[versao] = fonte / "dist" / PROGRAMA
 
     base = site / REPO
     (base / "releases/latest/download").mkdir(parents=True)
     (base / f"releases/download/v{NOVA}").mkdir(parents=True)
     (base / "main").mkdir()
     (base / "main/controle.json").write_text('{"ativo": true}')
-    shutil.copy(exes[NOVA], base / f"releases/download/v{NOVA}/AutoFichaOPE.exe")
+    shutil.copy(exes[NOVA], base / f"releases/download/v{NOVA}/{config.ARQUIVO}")
     esperado = hashlib.sha256(exes[NOVA].read_bytes()).hexdigest()
     (base / "releases/latest/download/versao.json").write_text(
-        json.dumps({"versao": NOVA, "sha256": esperado})
+        json.dumps({"versao": NOVA, "arquivos": {config.ARQUIVO: {"sha256": esperado}}})
     )
 
     app = pasta / "instalado"
     downloads = pasta / "Downloads"
     downloads.mkdir()
     baixado = shutil.copy(exes[ANTIGA], downloads)
-    instalado = app / "AutoFichaOPE.exe"
+    instalado = app / PROGRAMA
     try:
         subprocess.Popen([baixado], env={**os.environ, "AUTOFICHA_PASTA": str(app)})
         limite = time.monotonic() + 150

@@ -26,7 +26,7 @@ def publicado(tmp_path, monkeypatch):
     def publicar(versao, conteudo, sha=None):
         (release / f"{versao}.exe").write_bytes(conteudo)
         sha = sha or hashlib.sha256(conteudo).hexdigest()
-        (release / "versao.json").write_text(json.dumps({"versao": versao, "sha256": sha}))
+        (release / "versao.json").write_text(json.dumps({"versao": versao, "arquivos": {config.ARQUIVO: {"sha256": sha}}}))
 
     return publicar, instalado
 

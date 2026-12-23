@@ -3,20 +3,33 @@ name: Testar e publicar
 on:
   push:
     branches: [main]
+    paths-ignore: ["docs/**", "**.md", "controle.json"]
   pull_request:
   workflow_dispatch:
 
 concurrency: publicar-${{ github.ref }}
 
+permissions:
+  contents: read
+
 jobs:
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 30
-    permissions:
-      contents: write
+  gerar:
+    name: ${{ matrix.arquivo }}
+    runs-on: ${{ matrix.sistema }}
+    timeout-minutes: 40
+    strategy:
+      matrix:
+        include:
+          - { sistema: windows-latest, arquivo: AutoFichaOPE.exe }
+          # Ubuntu mais antigo disponível: o programa roda dele em diante.
+          - { sistema: ubuntu-22.04, arquivo: AutoFichaOPE-linux }
+          - { sistema: macos-15, arquivo: AutoFichaOPE-mac-arm64 }
+          - { sistema: macos-15-intel, arquivo: AutoFichaOPE-mac-intel }
     env:
       PYTHONUTF8: "1"
-      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -26,51 +39,75 @@ jobs:
           cache-dependency-path: requirements*.txt
       - run: pip install -r requirements-dev.txt
 
+      - name: Tela virtual (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq xvfb
+          Xvfb :99 -screen 0 1366x768x24 >/dev/null 2>&1 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+
       - name: Testes
         run: python -m pytest -v
 
       - name: Teste real de instalação e atualização
         run: python tests/atualizacao_real.py
 
-      - name: Gerar o executável
-        shell: bash
+      - name: Gerar o programa
         run: |
           echo "REPO = '${{ github.repository }}'" > autoficha/_build.py
           pyinstaller --log-level WARN AutoFichaOPE.spec
+          mkdir saida
+          cd dist
+          case "$RUNNER_OS" in
+            Windows) cp AutoFichaOPE.exe ../saida/ ;;
+            Linux)
+              cp AutoFichaOPE ../saida/${{ matrix.arquivo }}
+              tar czf ../saida/${{ matrix.arquivo }}.tar.gz AutoFichaOPE ;;
+            macOS)
+              cp AutoFichaOPE.app/Contents/MacOS/AutoFichaOPE ../saida/${{ matrix.arquivo }}
+              ditto -c -k --keepParent AutoFichaOPE.app ../saida/${{ matrix.arquivo }}.zip ;;
+          esac
+
+      - name: Conferir o programa gerado
+        run: |
           python - <<'PY'
-          import hashlib, json, pathlib, subprocess
+          import pathlib, subprocess
           from autoficha import VERSAO
-          exe = pathlib.Path("dist/AutoFichaOPE.exe")
-          subprocess.run([str(exe), "--autoteste", "teste.txt"], check=True, timeout=180)
-          assert pathlib.Path("teste.txt").read_text() == VERSAO
-          dados = exe.read_bytes()
-          pathlib.Path("versao.json").write_text(json.dumps({
-              "versao": VERSAO,
-              "sha256": hashlib.sha256(dados).hexdigest(),
-              "tamanho": len(dados),
-          }, indent=2))
+          exe = pathlib.Path("saida/${{ matrix.arquivo }}").resolve()
+          codigo = subprocess.run([str(exe), "--autoteste", "teste.txt"], timeout=180).returncode
+          texto = pathlib.Path("teste.txt").read_text("utf-8")
+          assert (codigo, texto) == (0, VERSAO), (codigo, texto)
           PY
-          cat versao.json
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AutoFichaOPE
-          path: |
-            dist/AutoFichaOPE.exe
-            versao.json
+          name: ${{ matrix.arquivo }}
+          path: saida/
 
-      # Só publica quando VERSAO mudou. O release nasce como rascunho e só
-      # aparece para as máquinas depois que os dois arquivos subiram.
-      - name: Publicar
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        shell: bash
-        run: |
-          versao=$(python -c "from autoficha import VERSAO; print(VERSAO)")
+  # Só publica se todos os sistemas passaram e VERSAO mudou. O release nasce como
+  # rascunho e só aparece para as máquinas depois que todos os arquivos subiram.
+  publicar:
+    needs: gerar
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: saida
+          merge-multiple: true
+      - run: python3 ferramentas/manifesto.py saida
+      - run: |
+          versao=$(python3 -c "from autoficha import VERSAO; print(VERSAO)")
           if [ "$(gh release view "v$versao" --json isDraft --jq .isDraft 2>/dev/null)" = "false" ]; then
             echo "::notice::A versão $versao já foi publicada. Para atualizar as máquinas, aumente VERSAO em autoficha/__init__.py."
             exit 0
           fi
           gh release delete "v$versao" --yes 2>/dev/null || true
           gh release create "v$versao" --draft --title "Versão $versao" \
-            --generate-notes --target "$GITHUB_SHA" dist/AutoFichaOPE.exe versao.json
+            --generate-notes --target "$GITHUB_SHA" saida/*
           gh release edit "v$versao" --draft=false --latest

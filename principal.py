@@ -1,4 +1,4 @@
-"""Ponto de entrada do AutoFichaOPE.exe.
+"""Ponto de entrada do app.
 
 Sem argumentos: instala-se na primeira vez e abre o app.
 --autoteste ARQUIVO: confere se esta cópia abre e grava a versão em ARQUIVO.
@@ -53,6 +53,8 @@ def autoteste(arquivo):
 
         if credenciais._desproteger(credenciais._proteger(b"teste")) != b"teste":
             raise RuntimeError("DPAPI não funcionou")
+    else:
+        import keyring  # noqa: F401
     janela = Janela(servicos=False)
     janela.withdraw()
     janela.update()
@@ -62,10 +64,25 @@ def autoteste(arquivo):
         saida.write(VERSAO)
 
 
+def _trava_de_arquivo(espera):
+    import fcntl
+
+    arquivo = open(config.pasta_app() / "aberto.lock", "w")
+    limite = time.monotonic() + espera
+    while True:
+        try:
+            fcntl.flock(arquivo, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return arquivo
+        except OSError:
+            if time.monotonic() > limite:
+                return None
+            time.sleep(0.3)
+
+
 def instancia_unica(espera):
     """Impede duas janelas. Devolve o mutex, que deve ficar vivo, ou None."""
     if not config.WINDOWS:
-        return True
+        return _trava_de_arquivo(espera)
     import win32api
     import win32event
     import winerror

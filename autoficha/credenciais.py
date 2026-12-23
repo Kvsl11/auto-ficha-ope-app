@@ -1,6 +1,8 @@
-"""Usuário e senha guardados com a criptografia do Windows (DPAPI).
+"""Usuário e senha protegidos pelo sistema.
 
-Só a mesma conta do Windows, na mesma máquina, consegue ler o arquivo.
+Windows: arquivo criptografado com DPAPI, que só a mesma conta, na mesma máquina,
+consegue ler. Mac e Linux: a senha fica no chaveiro do sistema (Keychain ou
+Secret Service). Se não houver chaveiro, nada é salvo.
 """
 
 import json
@@ -53,10 +55,19 @@ def _dpapi(funcao, dados: bytes) -> bytes:
 
 
 def _proteger(dados):
+    if not config.WINDOWS:
+        import keyring
+
+        keyring.set_password(config.NOME, "acesso", dados.decode("utf-8"))
+        return b"chaveiro"
     return _dpapi("CryptProtectData", dados)
 
 
 def _desproteger(dados):
+    if not config.WINDOWS:
+        import keyring
+
+        return (keyring.get_password(config.NOME, "acesso") or "").encode("utf-8")
     return _dpapi("CryptUnprotectData", dados)
 
 
@@ -77,6 +88,15 @@ def carregar():
 
 
 def remover():
+    if not _arquivo().exists():
+        return
+    if not config.WINDOWS:
+        import keyring
+
+        try:
+            keyring.delete_password(config.NOME, "acesso")
+        except keyring.errors.KeyringError:
+            log.warning("Senha não encontrada no chaveiro")
     _arquivo().unlink(missing_ok=True)
 
 
