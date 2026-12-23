@@ -13,6 +13,7 @@ Na página [Releases](../../releases/latest):
 | Linux (64 bits) | `AutoFichaOPE-linux.tar.gz` |
 | Mac com chip Apple | `AutoFichaOPE-mac-arm64.zip` |
 | Mac com chip Intel | `AutoFichaOPE-mac-intel.zip` |
+| Android 8 ou mais novo | `AutoFichaOPE-android.apk` |
 
 Extraia, se vier compactado, e abra. Na primeira vez ele se instala sozinho. O programa
 não tem assinatura digital, então o sistema pode pedir confirmação:
@@ -36,6 +37,16 @@ interrompida: a versão nova entra em uso quando o app é reaberto.
 
 O repositório precisa ser **público**. Em um repositório privado, as máquinas não
 conseguem baixar as atualizações.
+
+## Android
+
+O app fica em `android/` e usa o mesmo número de versão. Ele abre o portal dentro dele e
+roda `android/app/src/main/assets/robo.js`, que segue os mesmos passos de
+`autoficha/automacao.py`. Se o portal mudar, corrija os dois arquivos.
+
+O APK só é gerado se existir o secret `ANDROID_CHAVE_BASE64` (Settings > Secrets and
+variables > Actions). Guarde uma cópia dessa chave fora do GitHub: sem ela, os celulares
+não aceitam atualizar o app já instalado.
 
 ## Bloquear o uso
 
