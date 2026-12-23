@@ -83,6 +83,13 @@ def test_zeradas_preenche_todas_as_fichas(executar):
     e.ate(automacao.OCIOSO, 10)
 
 
+def test_menu_redesenhado_depois_do_login(executar):
+    e = executar("?fichas=1&instavel=1")
+    e.robo.iniciar(DADOS)
+    e.ate(automacao.AGUARDANDO)
+    assert e.salvas() == [[[7, 8, 9]] * 3]
+
+
 def test_parciais_copia_vizinhos_e_ignora_linha_vazia(executar):
     e = executar("?modo=parciais&fichas=1&aba=1")
     e.robo.iniciar(Dados("user", "certa", automacao.PARCIAIS, tela_cheia=False))

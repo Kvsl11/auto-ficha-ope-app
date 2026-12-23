@@ -234,24 +234,51 @@ class Automacao:
             return condicao(driver)
 
         return WebDriverWait(
-            self._driver, segundos, ignored_exceptions=[StaleElementReferenceException]
+            self._driver,
+            segundos,
+            ignored_exceptions=[NoSuchElementException, StaleElementReferenceException],
         ).until(verificar)
 
     # ---- ações na página ----
 
+    # O portal redesenha pedaços da tela a qualquer momento. Por isso achar o
+    # elemento e agir ficam dentro da mesma espera: se ele for trocado no meio,
+    # _esperar ignora o erro e tudo é refeito com o elemento novo.
+
     def _clicar(self, xpath, segundos=30):
         """Clique por JavaScript: funciona mesmo com algo cobrindo o botão."""
-        elemento = self._esperar(
-            EC.presence_of_element_located((By.XPATH, xpath)), segundos
-        )
-        self._driver.execute_script("arguments[0].click();", elemento)
+
+        def clicar(driver):
+            elemento = driver.find_element(By.XPATH, xpath)
+            driver.execute_script(
+                "arguments[0].scrollIntoView(); arguments[0].click();", elemento
+            )
+            return True
+
+        self._esperar(clicar, segundos)
+
+    def _clicar_liberado(self, xpath, segundos=30):
+        """Clique normal, só quando o botão está visível e habilitado."""
+
+        def clicar(driver):
+            elemento = EC.element_to_be_clickable((By.XPATH, xpath))(driver)
+            if not elemento:
+                return False
+            elemento.click()
+            return True
+
+        self._esperar(clicar, segundos)
 
     def _escrever(self, xpath, texto, segundos=30):
-        campo = self._esperar(
-            EC.visibility_of_element_located((By.XPATH, xpath)), segundos
-        )
-        campo.clear()
-        campo.send_keys(texto)
+        def escrever(driver):
+            campo = driver.find_element(By.XPATH, xpath)
+            if not campo.is_displayed():
+                return False
+            campo.clear()
+            campo.send_keys(texto)
+            return True
+
+        self._esperar(escrever, segundos)
 
     def _pagina_pronta(self):
         self._esperar(
@@ -313,13 +340,24 @@ class Automacao:
                 "A tela de login do portal não apareceu. Verifique a internet."
             ) from None
         try:
-            self._clicar(X_FERRAMENTAS)
-            self._clicar(X_FICHA_OPERADOR)
+            self._abrir_lista()
         except TimeoutException:
             raise FalhaLogin(
                 "O portal não liberou o acesso. Confira o usuário e a senha."
             ) from None
         self._dizer("ok", "Login realizado.")
+
+    def _abrir_lista(self):
+        # Logo após o login o menu ainda está sendo montado e o clique pode se
+        # perder; se a lista não aparecer, clica de novo.
+        for _ in range(3):
+            self._clicar(X_FERRAMENTAS)
+            self._clicar(X_FICHA_OPERADOR)
+            try:
+                self._esperar(lambda d: d.find_elements(By.XPATH, X_INSERIR), 8)
+                return
+            except TimeoutException:
+                pass  # menu refeito ou nenhuma ficha pendente
 
     def _percorrer_fichas(self):
         while True:
@@ -339,7 +377,9 @@ class Automacao:
 
             try:
                 self._processar_ficha()
-            except (FalhaFicha, TimeoutException) as erro:
+            except (FalhaFicha, WebDriverException) as erro:
+                if navegador_fechado(erro):
+                    raise
                 self._dizer("erro", f"Ficha não concluída: {resumo(erro)}")
                 self._dizer(
                     "aviso",
@@ -362,7 +402,7 @@ class Automacao:
 
         self._ponto()
         try:
-            self._esperar(EC.element_to_be_clickable((By.XPATH, X_SALVAR))).click()
+            self._clicar_liberado(X_SALVAR)
         except (TimeoutException, WebDriverException) as erro:
             if navegador_fechado(erro):
                 raise
@@ -389,7 +429,7 @@ class Automacao:
                     self._dormir(0.5)
                 except TimeoutException:
                     raise FalhaFicha(
-                        f"o botão Alterar não respondeu na linha {indice + 1}"
+                        f"não foi possível alterar a linha {indice + 1}"
                     ) from None
                 except NoSuchElementException:
                     raise FalhaFicha(
@@ -414,7 +454,7 @@ class Automacao:
         caixa = celulas[0].find_element(
             By.XPATH, X_SELECIONAR_TODAS if zeradas else X_SELECIONAR_LINHA
         )
-        if not (caixa.is_displayed() and caixa.is_enabled()) or caixa.is_selected():
+        if not (caixa.is_displayed() and caixa.is_enabled()):
             self._dizer("aviso", f"Linha {indice + 1}: não foi possível selecionar.")
             return 0
 
@@ -428,16 +468,13 @@ class Automacao:
                 )
                 return 0
 
-        caixa.click()
+        if not caixa.is_selected():
+            caixa.click()
         for xpath, valor in zip(X_CAMPOS, valores):
             if valor is not None:
-                campo = self._driver.find_element(By.XPATH, xpath)
-                campo.clear()
-                campo.send_keys(str(valor))
-        alterar = self._esperar(EC.element_to_be_clickable((By.XPATH, X_ALTERAR)), 10)
-        self._driver.execute_script(
-            "arguments[0].scrollIntoView(); arguments[0].click();", alterar
-        )
+                self._escrever(xpath, str(valor), 10)
+        self._esperar(EC.element_to_be_clickable((By.XPATH, X_ALTERAR)), 10)
+        self._clicar(X_ALTERAR, 10)
 
         self.linhas += 1
         self._contadores()
@@ -459,12 +496,9 @@ class Automacao:
 
     def _abrir_segunda_aba(self):
         try:
-            aba = self._esperar(
-                EC.element_to_be_clickable((By.XPATH, X_ABA)), 3
-            )
+            self._clicar_liberado(X_ABA, 3)
         except TimeoutException:
             return False
-        aba.click()
         self._pagina_pronta()
         self._esperar(lambda d: d.find_elements(By.XPATH, X_TABELA + "/tr"))
         return True

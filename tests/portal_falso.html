@@ -13,7 +13,10 @@ const casca = t => `<div><div><div>${t}</div></div></div>`;
 function login(){ r.innerHTML = casca(`<div><form onsubmit="return false"><fieldset>
  <section><label>U</label><label><input id="u"></label></section>
  <section><label>S</label><label><input id="p" type="password"></label></section></fieldset>
- <footer><button onclick="if(u.value=='user'&&p.value=='certa')lista()">Entrar</button></footer></form></div>`); }
+ <footer><button onclick="if(u.value=='user'&&p.value=='certa')entrar()">Entrar</button></footer></form></div>`); }
+// Com ?instavel=1 o menu é redesenhado sem parar logo após o login, e os cliques
+// dados nesse intervalo se perdem, como acontece no portal real.
+function entrar(){ lista(); if(q.get("instavel")){ const t=setInterval(()=>lista(),1); setTimeout(()=>clearInterval(t),2500); } }
 const menu = `<aside id="left-panel"><div><nav><ul>${"<li></li>".repeat(9)}<li><a>F</a><ul><li><a onclick="lista(1)">Ficha</a></li></ul></li></ul></nav></div></aside>`;
 function lista(mostrar){ r.innerHTML = menu + `<div class="router-animation-container"></div><table id="maintable"><tbody></tbody></table>`;
  if(mostrar) setTimeout(()=>{ if(fichas>0) document.querySelector("#maintable tbody").innerHTML =
