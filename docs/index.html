@@ -333,7 +333,7 @@ footer span{margin-right:auto}
       d.assets.forEach(function (a) { tamanhos[a.name] = a.size; });
       document.querySelectorAll("[data-arquivo]").forEach(function (b) {
         var tamanho = tamanhos[b.dataset.arquivo];
-        if (tamanho) { b.textContent += " (" + Math.round(tamanho / 1048576) + " MB)"; return; }
+        if (tamanho) { b.textContent += tamanho < 1048576 ? " (" + Math.round(tamanho / 1024) + " KB)" : " (" + Math.round(tamanho / 1048576) + " MB)"; return; }
         // Este sistema ainda não tem arquivo na versão atual: evita link quebrado.
         if (principal.href === b.href) { principal.href = "#baixar"; principal.querySelector("span").textContent = "Ver downloads"; }
         b.textContent += ": em breve";
