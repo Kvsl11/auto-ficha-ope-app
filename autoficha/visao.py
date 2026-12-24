@@ -78,6 +78,39 @@ def _janela(processo):
     return achadas[0] if achadas else None
 
 
+def medida_da_tela(janela=None):
+    """No Windows, (esquerda, topo, direita, base) da tela onde a janela está.
+
+    Pergunta direto ao Windows: com zoom na tela (125%, 150%), o tkinter guarda uma
+    medida menor que a real, e só conhece a tela principal.
+    """
+    if not config.WINDOWS:
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class Tela(ctypes.Structure):
+        _fields_ = [
+            ("tamanho", wintypes.DWORD),
+            ("inteira", wintypes.RECT),
+            ("livre", wintypes.RECT),  # sem a barra de tarefas
+            ("marcas", wintypes.DWORD),
+        ]
+
+    user32, tela, lugar = ctypes.WinDLL("user32"), Tela(), wintypes.RECT()
+    tela.tamanho = ctypes.sizeof(tela)
+    user32.MonitorFromWindow.restype = wintypes.HMONITOR
+    PRINCIPAL, MAIS_PERTO = 1, 2
+    monitor = user32.MonitorFromWindow(wintypes.HWND(janela), MAIS_PERTO if janela else PRINCIPAL)
+    if not user32.GetMonitorInfoW(wintypes.HMONITOR(monitor), ctypes.byref(tela)):
+        return None
+    area = tela.inteira
+    if janela and user32.GetWindowRect(wintypes.HWND(janela), ctypes.byref(lugar)):
+        if lugar.bottom - lugar.top < area.bottom - area.top:  # saiu da tela cheia
+            area = tela.livre
+    return area.left, area.top, area.right, area.bottom
+
+
 def _dono(user32, janela):
     import ctypes
     from ctypes import wintypes
@@ -141,6 +174,7 @@ class Visao:
             paginas = [p for p in json.load(resposta) if p.get("type") == "page"]
         # A que o robô controla, se houver mais de uma.
         paginas.sort(key=lambda p: p.get("id") != pagina)
+        self.janela = None  # a do Chrome, no Windows
         self._ws = websocket.create_connection(
             paginas[0]["webSocketDebuggerUrl"],
             timeout=10,
@@ -270,6 +304,9 @@ class Visao:
             return None  # no meio de uma troca de janela
         return _dono(user32, wintypes.HWND(janela)) in (self.processo, os.getpid())
 
+    def tela(self):
+        return medida_da_tela(self.janela)
+
     def mostrar(self, visivel):
         janela = self.pedir("Browser.getWindowForTarget")
         numero, estado = janela["windowId"], janela["bounds"].get("windowState")
@@ -280,7 +317,7 @@ class Visao:
         if estado != "normal":  # só uma janela normal pode ser movida
             ajustar(windowState="normal")
         largura, altura = TAMANHO
-        chrome = _janela(self.processo)
+        chrome = self.janela = _janela(self.processo)
         if chrome and visivel:
             _na_barra(chrome, True)
         ajustar(left=0 if visivel else FORA, top=0, width=largura, height=altura)

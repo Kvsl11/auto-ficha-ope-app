@@ -91,9 +91,10 @@ for (let q = p && p.parentElement; q; q = q.parentElement) if (q.scrollTop) q.sc
 """
 
 # Um mouse desenhado por cima da página, para quem está vendo o Chrome acompanhar.
-# Não recebe cliques e some sozinho quando o robô para.
+# Não recebe cliques e some sozinho quando o robô para. O robô nunca espera por ele:
+# cada ação entra numa fila, e o cursor passa por elas no ritmo dele.
 JS_MOUSE = """
-const legenda = arguments[1], tempo = arguments[2];
+const legenda = arguments[1];
 let m = document.getElementById('autofix-mouse');
 if (!m) {
   m = document.createElement('div');
@@ -102,28 +103,61 @@ if (!m) {
   const raiz = m.attachShadow({mode: 'open'}), estilo = new CSSStyleSheet();
   // Assim funciona mesmo que o portal proíba estilos escritos na página.
   estilo.replaceSync(`
-    svg{position:absolute;left:-3px;top:-2px;width:26px;height:32px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
+    svg{position:absolute;overflow:visible;opacity:0;fill:#fff;stroke:#1C2B29;stroke-width:1.8;
+      stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
     i{position:absolute;left:-17px;top:-17px;width:34px;height:34px;border-radius:50%;background:#2F7A72;opacity:0}
     b{position:absolute;left:22px;top:24px;padding:5px 11px;border-radius:4px 12px 12px 12px;background:#2F7A72;
       color:#fff;font:600 14px/1.3 'Segoe UI',Arial,sans-serif;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,.25)}
-    b.esq{left:auto;right:8px;border-radius:12px 4px 12px 12px} b:empty{display:none}`);
+    b.esq{left:auto;right:8px;border-radius:12px 4px 12px 12px} b:empty{display:none}
+    .seta{left:-3px;top:-2px;width:26px;height:32px}.mao{left:-11px;top:-3px;width:26px;height:32px}
+    .texto{left:-10px;top:-14px;width:20px;height:28px}
+    .em-seta .seta,.em-mao .mao,.em-texto .texto{opacity:1}`);
   raiz.adoptedStyleSheets = [estilo];
-  raiz.innerHTML = `<i></i><svg viewBox="0 0 26 32"><path d="M3 2v23l6-5.500 4 9 4.200-1.900-3.900-8.800H22z" fill="#fff"
-    stroke="#1C2B29" stroke-width="1.800" stroke-linejoin="round"/></svg><b></b>`;
+  const traco = 'M4 2h2.5c2.3 0 3.5 1.2 3.5 3v18c0 1.8-1.2 3-3.5 3H4M16 2h-2.5c-2.3 0-3.5 1.2-3.5 3'
+    + 'M16 26h-2.5c-2.3 0-3.5-1.2-3.5-3';
+  raiz.innerHTML = `<i></i><div class="em-seta">
+    <svg class="seta" viewBox="0 0 26 32"><path d="M3 2v23l6-5.5 4 9 4.2-1.9-3.9-8.800H22z"/></svg>
+    <svg class="mao" viewBox="0 0 26 32"><path d="M8.5 5a2.2 2.2 0 0 1 4.4 0v8a2 2 0 0 1 3.9-.2v1a1.9 1.9 0
+      0 1 3.7 0v1.200a1.8 1.8 0 0 1 3.5.3V21c0 5.2-2.8 8.5-7.7 8.500h-2.300c-2.9 0-4.7-1.2-6.2-3.600L3.2
+      19.300c-1.3-2.1 1.2-3.9 2.9-2.300l2.4 2.300z"/><path d="M12.9 13v4M16.8 13.800v3.400M20.5 15v2.6" fill="none"/></svg>
+    <svg class="texto" viewBox="0 0 20 28"><g fill="none"><path stroke="#fff" stroke-width="5"
+      d="${traco}"/><path stroke-width="2" d="${traco}"/></g></svg></div><b></b>`;
   m.style.transform = `translate(${innerWidth / 2}px, ${innerHeight / 2}px)`;
   document.documentElement.append(m);
   m.getBoundingClientRect();
 }
 const r = e.getBoundingClientRect(), dentro = (v, max) => Math.min(Math.max(v, 8), max - 40);
 const x = dentro(r.left + Math.min(r.width / 2, 60), innerWidth), y = dentro(r.top + r.height * .6, innerHeight);
-m.style.transition = `transform ${tempo}ms cubic-bezier(.3,.1,.2,1), opacity .2s`;
-m.style.opacity = 1;
-m.style.transform = `translate(${x}px, ${y}px)`;
-const balao = m.shadowRoot.querySelector('b');
-balao.textContent = legenda;
-balao.className = x > innerWidth - 220 ? 'esq' : '';
-setTimeout(() => m.shadowRoot.querySelector('i').animate(
-  [{opacity: .55, transform: 'scale(.2)'}, {opacity: 0, transform: 'scale(1.3)'}], 420), tempo);
+const fila = m.fila = m.fila || [];
+const botoes = ['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'image'];
+const forma = e.tagName === 'TEXTAREA' || e.tagName === 'INPUT' && !botoes.includes(e.type) ? 'texto'
+  : e.closest('button, a, label, input, select, [onclick]') || getComputedStyle(e).cursor === 'pointer'
+  ? 'mao' : 'seta';
+fila.push([x, y, legenda, forma]);
+function andar() {
+  const passo = fila.shift();
+  if (!passo) { m.andando = false; return; }
+  m.andando = true;
+  const [x, y, legenda, forma] = passo, tempo = Math.max(90, 190 - 40 * fila.length);
+  m.style.transition = `transform ${tempo}ms cubic-bezier(.3,.1,.2,1), opacity .15s`;
+  m.style.opacity = 1;
+  m.style.transform = `translate(${x}px, ${y}px)`;
+  const desenho = m.shadowRoot.querySelector('div');
+  // Flecha no caminho e, ao chegar, a forma certa. Em ações seguidas não dá tempo de
+  // ver a troca: já sai com a forma do próximo lugar.
+  if (!fila.length && desenho.className !== 'em-' + forma) desenho.className = 'em-seta';
+  else desenho.className = 'em-' + forma;
+  setTimeout(() => { desenho.className = 'em-' + forma; }, tempo * .5);
+  const balao = m.shadowRoot.querySelector('b');
+  balao.textContent = legenda;
+  balao.className = x > innerWidth - 220 ? 'esq' : '';
+  setTimeout(() => {
+    m.shadowRoot.querySelector('i').animate(
+      [{opacity: .55, transform: 'scale(.2)'}, {opacity: 0, transform: 'scale(1.3)'}], 380);
+    andar();
+  }, tempo + 20);
+}
+if (!m.andando) andar();
 clearTimeout(window.autofixMouse);
 window.autofixMouse = setTimeout(() => { m.style.opacity = 0; }, 2500);
 """
@@ -328,16 +362,15 @@ class Automacao:
     # _esperar ignora o erro e tudo é refeito com o elemento novo.
 
     def _mouse(self, elemento, legenda="", rolar=JS_ROLAR):
-        """Leva o mouse até o elemento, só se houver alguém vendo o Chrome."""
+        """Mostra o mouse indo ao elemento, sem esperar, se alguém vê o Chrome."""
         if not (self.mostrar_mouse and self.visao and self.visao.visivel):
             return False
         try:
-            self._driver.execute_script(rolar + JS_MOUSE, elemento, legenda, 260)
+            self._driver.execute_script(rolar + JS_MOUSE, elemento, legenda)
         except JavascriptException:  # é só enfeite: o trabalho continua sem ele
             log.warning("Cursor não desenhado", exc_info=True)
             self.mostrar_mouse = False
             return False
-        self._dormir(0.32)
         return True
 
     def _clicar(self, xpath, segundos=30, legenda=""):
@@ -371,11 +404,9 @@ class Automacao:
             campo = driver.find_element(By.XPATH, xpath)
             if not campo.is_displayed():
                 return False
-            vendo = self._mouse(campo, legenda)
+            self._mouse(campo, legenda)
             campo.clear()
-            # Com alguém vendo, digita letra por letra.
-            for parte in texto if vendo else [texto]:
-                campo.send_keys(parte)
+            campo.send_keys(texto)
             return True
 
         self._esperar(escrever, segundos)

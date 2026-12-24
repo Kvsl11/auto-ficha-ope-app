@@ -37,6 +37,10 @@ jobs:
       - name: Testes
         run: python -m pytest -v -n auto
 
+      - name: Barra flutuante em várias telas (Windows)
+        if: runner.os == 'Windows'
+        run: python tests/barra_real.py
+
       - name: Teste real de instalação e atualização
         run: python tests/atualizacao_real.py
 

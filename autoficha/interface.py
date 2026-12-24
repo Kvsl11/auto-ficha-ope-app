@@ -615,19 +615,22 @@ class Janela(ctk.CTk):
     def _acompanhar_chrome(self):
         """A barra só aparece com o Chrome do robô na frente, não sobre outros programas."""
         na_frente = self.visao.na_frente() if self.visao else None
-        if na_frente is None or na_frente == self.barra_a_vista:
+        if na_frente is None:
             return
         self.barra_a_vista = na_frente
-        self._posicionar_barra()
+        self._posicionar_barra()  # sempre: o Chrome pode ter ido para outra tela
 
     def _posicionar_barra(self):
         """No centro da parte de baixo da tela, ou onde o usuário a colocou."""
         barra = self.flutuante
         largura = max(barra.winfo_width(), barra.winfo_reqwidth())
         altura = max(barra.winfo_height(), barra.winfo_reqheight())
+        esquerda, topo, direita, base = (self.visao and self.visao.tela()) or (
+            0, 0, barra.winfo_screenwidth(), barra.winfo_screenheight()
+        )
         x, y = self.lugar_flutuante or (
-            (barra.winfo_screenwidth() - largura) // 2,
-            barra.winfo_screenheight() - altura - 10,
+            (esquerda + direita - largura) // 2,
+            max(topo, base - altura - 10),
         )
         if not self.barra_a_vista:
             y += 20000  # em vez de esconder: reaparecer tiraria o foco do Chrome

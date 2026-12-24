@@ -110,6 +110,19 @@ def test_clicar_na_lista_nao_desloca_a_janela(chrome):
     assert 750 < driver.execute_script("return lista.scrollTop") < 900
 
 
+def test_cursor_do_robo_muda_de_forma(chrome):
+    driver, _vista = chrome
+    driver.get("data:text/html,<p id=p>Oi</p><input id=i><button id=b>x</button><input id=c type=checkbox>")
+    forma = "return document.getElementById('autofix-mouse').shadowRoot.querySelector('div').className"
+    for alvo, esperada in (("i", "texto"), ("b", "mao"), ("c", "mao"), ("p", "seta")):
+        elemento = driver.find_element("id", alvo)
+        inicio = time.monotonic()
+        driver.execute_script(automacao.JS_ROLAR + automacao.JS_MOUSE, elemento, alvo)
+        assert time.monotonic() - inicio < 1  # o robô não espera o cursor
+        time.sleep(0.4)
+        assert driver.execute_script(forma) == "em-" + esperada
+
+
 def test_janela_do_app_em_segundo_plano(monkeypatch, tmp_path):
     from autoficha import interface
 
