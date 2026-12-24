@@ -113,6 +113,10 @@ dd{margin:0;color:var(--suave)}
 /* baixar */
 .baixar{background:var(--verde);color:#fff}
 .baixar .intro p,.baixar .versao{color:#E1F0ED}
+.atual{margin-top:18px;color:var(--suave)}
+.atual strong{color:var(--verde)}
+.atual+.nota{margin-top:4px}
+.atual[hidden]+.nota{margin-top:14px}
 .sistemas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:20px;margin-top:44px}
 .sistema{background:#fff;color:var(--tinta);border-radius:22px;padding:clamp(20px,2.6vw,32px);display:flex;flex-direction:column;gap:14px}
 .sistema h3{display:flex;align-items:center;gap:14px;font-size:1.6rem}
@@ -199,6 +203,7 @@ footer span{margin-right:auto}
         <a class="botao" id="principal" href="#baixar"><svg aria-hidden="true"><use href="#baixa"/></svg><span>Escolher meu sistema</span></a>
         <a href="#baixar" id="outros">Windows, Linux e Android</a>
       </div>
+      <p class="atual" id="atual" hidden>Versão atual: <strong></strong> <span></span></p>
       <p class="nota" id="nota">Gratuito. Você só precisa do seu acesso ao portal.</p>
     </div>
   </div>
@@ -354,6 +359,10 @@ footer span{margin-right:auto}
     .then(function (d) {
       var data = new Date(d.published_at).toLocaleDateString("pt-BR");
       document.getElementById("versao").textContent = "Versão " + d.tag_name.replace("v", "") + ", publicada em " + data + ". ";
+      var atual = document.getElementById("atual");
+      atual.querySelector("strong").textContent = d.tag_name.replace("v", "");
+      atual.querySelector("span").textContent = "(" + data + ")";
+      atual.hidden = false;
       var tamanhos = {};
       d.assets.forEach(function (a) { tamanhos[a.name] = a.size; });
       document.querySelectorAll("[data-arquivo]").forEach(function (b) {
