@@ -42,6 +42,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
   function mudar(novo) { estado = novo; avisar("estado", novo); }
   function etapa(numero) { avisar("etapa", numero); }
   function foco(legenda) { if (legenda) avisar("foco", legenda); }
+  function ficha() { avisar("ficha", Array.prototype.slice.call(arguments)); }  // para os cartões
   function contar() { avisar("contadores", [fichas, linhas]); }
   function achar(xpath) {
     return document.evaluate(xpath, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
@@ -201,6 +202,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
       dizer("aviso", "Linha " + (indice + 1) + ": o portal não mostrou a alteração. Confira esta ficha.");
     }
 
+    ficha("valores", valores.map(function (v, n) { return v === null ? "" : NOMES[n] + " " + v; }).filter(Boolean));
     linhas++; contar();
     dizer("ok", "Linha " + (indice + 1) + ": " + valores.map(function (v, n) {
       return v === null ? "" : NOMES[n] + " " + v;
@@ -258,27 +260,28 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
   /* Depois de salvar: a ficha saiu da lista ou ficou parada nela? */
   async function conferirSaida(corrigidas, conteudo) {
     if (!aberta) return;
-    var ficha = aberta; aberta = null;
+    var ultima = aberta; aberta = null;
     etapa(3);
     try { await esperar(temFichas, 20); }
     catch (e) { if (e instanceof Tempo) return; throw e; }
     var saiu = true;
     // A lista antiga pode aparecer por um instante antes de o portal atualizá-la.
-    try { await esperar(function () { return temFichas() && quantas(lerLista(), ficha.texto) < ficha.iguais; }, 3); }
+    try { await esperar(function () { return temFichas() && quantas(lerLista(), ultima.texto) < ultima.iguais; }, 3); }
     catch (e) { if (!(e instanceof Tempo)) throw e; saiu = false; }
     // Abriu a mesma ficha de novo: ela estava em outra página da lista, ou o
     // texto dela mudou na lista.
-    var repetida = corrigidas === 0 && anterior && anterior.indice === ficha.indice && anterior.conteudo === conteudo;
+    var repetida = corrigidas === 0 && anterior && anterior.indice === ultima.indice && anterior.conteudo === conteudo;
     var vezes = repetida ? anterior.vezes + 1 : 1;
     if (!saiu || repetida) {
-      var p = paradas[ficha.texto];
-      paradas[ficha.texto] = { n: (p ? p.n : 0) + 1, total: ficha.iguais };
-      if (saiu) minimo = ficha.indice + 1;
+      var p = paradas[ultima.texto];
+      paradas[ultima.texto] = { n: (p ? p.n : 0) + 1, total: ultima.iguais };
+      if (saiu) minimo = ultima.indice + 1;
       dizer("info", "Esta ficha continua na lista. Passando para a seguinte.");
-    } else if (paradas[ficha.texto]) {
-      paradas[ficha.texto].total = ficha.iguais - 1;  // saiu uma igual às paradas
+      ficha("parada");
+    } else if (paradas[ultima.texto]) {
+      paradas[ultima.texto].total = ultima.iguais - 1;  // saiu uma igual às paradas
     }
-    anterior = { indice: ficha.indice, conteudo: conteudo, vezes: vezes };
+    anterior = { indice: ultima.indice, conteudo: conteudo, vezes: vezes };
     if (vezes >= 4) {
       anterior = null;
       throw new Falha("a mesma ficha voltou várias vezes");
@@ -303,7 +306,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
 
   async function processarFicha() {
     etapa(0);
-    if (fichaAberta()) dizer("info", "Continuando a ficha aberta...");
+    if (fichaAberta()) { dizer("info", "Continuando a ficha aberta..."); ficha("retomar", "Ficha " + (fichas + 1)); }
     else {
       dizer("info", "Abrindo a ficha " + (fichas + 1) + "...");
       await esperar(function () {
@@ -316,6 +319,8 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
         botao.click();
         return true;
       });
+      var colunas = aberta.texto.split("|");  // as três últimas: equipamento, tipo e data
+      ficha("abrir", colunas[4] || "Ficha " + (fichas + 1), colunas[6]);
     }
     try { await esperar(function () { return lerLinhas().length; }); }
     catch (e) { throw e instanceof Tempo ? new Falha("a tabela da ficha não carregou") : e; }
@@ -351,6 +356,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
       if (e instanceof Tempo && !corrigidas && achar(X.cancelar)) {
         await clicar(X.cancelar, 30, "Cancelar");
         dizer("info", "Nada para preencher nesta ficha.");
+        ficha("salva", 0, 0);
         await conferirSaida(corrigidas, conteudo);
         return;
       }
@@ -367,6 +373,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
     } catch (e) { throw e instanceof Tempo ? new Falha("o portal não confirmou o salvamento") : e; }
     finally { salvando = false; }
     fichas++; contar();
+    ficha("salva", corrigidas, Math.round((Date.now() - inicio) / 1000));
     dizer("ok", "Ficha " + fichas + " salva em " + Math.round((Date.now() - inicio) / 1000) + " s (" + corrigidas + (corrigidas === 1 ? " correção)." : " correções)."));
     await conferirSaida(corrigidas, conteudo);
   }
@@ -426,7 +433,9 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
       catch (e) {
         if (e instanceof Cancelado) throw e;
         if (e instanceof Retomar) continue;
-        dizer("erro", "Ficha não concluída: " + (e.texto || (e instanceof Tempo ? "o portal não respondeu" : e.message)));
+        var motivo = e.texto || (e instanceof Tempo ? "o portal não respondeu" : e.message);
+        dizer("erro", "Ficha não concluída: " + motivo);
+        ficha("falhou", motivo);
         dizer("aviso", "Volte para a lista de fichas no portal e toque em Continuar.");
         await aguardarUsuario();
       }

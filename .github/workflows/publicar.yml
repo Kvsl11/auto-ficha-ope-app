@@ -40,7 +40,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Gerar versão de teste, ligada ao portal simulado
         working-directory: android
-        run: ./gradlew assembleDebug --console=plain "-Pportal=http://10.0.2.2:8123/portal_falso.html?fichas=2"
+        run: ./gradlew assembleDebug --console=plain "-Pportal=http://10.0.2.2:8123/portal_falso.html?fichas=8"
       - name: Teste em um celular emulado
         uses: reactivecircus/android-emulator-runner@v2
         with:

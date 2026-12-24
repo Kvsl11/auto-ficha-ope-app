@@ -40,6 +40,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -60,7 +61,8 @@ import java.util.Locale;
 /** Tela única: formulário enquanto parado; portal e andamento durante a execução. */
 public class Tela extends Activity implements Vigia.Ouvinte {
     private static final int[] ETAPAS = {R.id.etapa0, R.id.etapa1, R.id.etapa2, R.id.etapa3};
-    private static final int[] ESCRITOS = {R.id.escrito0, R.id.escrito1, R.id.escrito2};
+    private static final String[] NOMES_ETAPAS = {"Abrir a ficha", "Preencher as linhas", "Salvar", "Voltar para a lista"};
+    private static final int MAXIMO_CARTOES = 200;
     private static final String[] NOMES = {"Fazenda", "Zona", "Talhão"};
     private static final Uri PORTAL = Uri.parse(BuildConfig.PORTAL);
 
@@ -89,6 +91,9 @@ public class Tela extends Activity implements Vigia.Ouvinte {
     private String digitando = "";
     private int corDigitando;
     private boolean escrevendo;
+    private LinearLayout cartoes;
+    private View cartao; // o da ficha que está sendo feita
+    private String dataCartao = "";
 
     @Override
     protected void onCreate(Bundle salvo) {
@@ -106,6 +111,7 @@ public class Tela extends Activity implements Vigia.Ouvinte {
         faixa = findViewById(R.id.faixa);
         estadoTexto = findViewById(R.id.estado);
         registro = findViewById(R.id.registro);
+        cartoes = findViewById(R.id.cartoes);
         iniciar = findViewById(R.id.iniciar);
         pausar = findViewById(R.id.pausar);
         ((TextView) findViewById(R.id.versao)).setText("Versão " + BuildConfig.VERSION_NAME);
@@ -139,6 +145,7 @@ public class Tela extends Activity implements Vigia.Ouvinte {
             }
         });
         findViewById(R.id.ajustar).setOnClickListener(v -> ajustarValores());
+        findViewById(R.id.detalhes).setOnClickListener(v -> alternarDetalhes());
         findViewById(R.id.ver_portal).setOnClickListener(v -> telaCheia(true));
         findViewById(R.id.expandir).setOnClickListener(v -> telaCheia(!cheia));
         findViewById(R.id.girar).setOnClickListener(v -> {
@@ -233,6 +240,8 @@ public class Tela extends Activity implements Vigia.Ouvinte {
         texto.clear();
         fila.clear();
         digitando = "";
+        cartoes.removeAllViews();
+        cartao = null;
         mudarEstado("abrindo");
         mostrarEtapa(-1);
         registrar("info", "Acessando o portal...");
@@ -382,6 +391,9 @@ public class Tela extends Activity implements Vigia.Ouvinte {
             case "foco":
                 mostrarAcao(valor.getString(0));
                 break;
+            case "ficha":
+                aoFicha(valor.getJSONArray(0));
+                break;
             case "alerta":
                 avisar(valor.getString(0));
                 break;
@@ -451,37 +463,108 @@ public class Tela extends Activity implements Vigia.Ouvinte {
 
     /** Etapa da ficha atual; -1 quando ainda não há ficha. */
     private void mostrarEtapa(int atual) {
-        TextView titulo = findViewById(R.id.ficha_atual);
+        TextView titulo = findViewById(R.id.ficha_atual), nome = findViewById(R.id.etapa_nome);
         if (atual < 0) titulo.setText("Entrando no portal");
-        if (atual <= 0) {
-            ((TextView) findViewById(R.id.acao)).setText("");
-            for (int id : ESCRITOS) ((TextView) findViewById(id)).setText("-");
-        }
         if (atual == 0) titulo.setText("Ficha " + (fichas + 1));
+        nome.setText(atual < 0 ? "Cada ficha feita aparece aqui." : NOMES_ETAPAS[atual]);
         for (int i = 0; i < ETAPAS.length; i++) {
-            TextView t = findViewById(ETAPAS[i]);
-            t.setCompoundDrawablesRelativeWithIntrinsicBounds(
-                    i < atual ? R.drawable.etapa_feita : i == atual ? R.drawable.etapa_agora : R.drawable.etapa_falta, 0, 0, 0);
-            t.setTextColor(getColor(i == atual ? R.color.verde : i < atual ? R.color.texto : R.color.apagado));
-            t.setTypeface(null, i == atual ? Typeface.BOLD : Typeface.NORMAL);
+            View parte = findViewById(ETAPAS[i]);
+            parte.setBackgroundTintList(ColorStateList.valueOf(getColor(i <= atual ? R.color.verde : R.color.borda)));
             if (i == atual) {
-                t.setTranslationX(-12 * getResources().getDisplayMetrics().density);
-                t.animate().translationX(0).setDuration(250);
+                parte.setPivotX(0);
+                parte.setScaleX(0);
+                parte.animate().scaleX(1).setDuration(300);
             }
         }
     }
 
     /** O que o robô acabou de escrever ("Zona 2") ou clicar ("Salvar"). */
     private void mostrarAcao(String legenda) {
-        TextView acao = findViewById(R.id.acao);
-        for (int i = 0; i < NOMES.length; i++) {
-            if (legenda.startsWith(NOMES[i] + " ")) {
-                acao.setText("Escrevendo " + legenda);
-                mostrarNumero(ESCRITOS[i], legenda.substring(NOMES[i].length() + 1), true);
-                return;
-            }
+        if (cartao == null) return;
+        boolean campo = false;
+        for (String nome : NOMES) campo |= legenda.startsWith(nome + " ");
+        situacao((campo ? "Escrevendo " : "Tocando em ") + legenda);
+    }
+
+    // ---- um cartão para cada ficha ----
+
+    private void aoFicha(JSONArray dados) throws JSONException {
+        switch (dados.getString(0)) {
+            case "retomar":
+                if (cartao == null) abrirCartao(dados.getString(1), "");
+                break;
+            case "abrir":
+                abrirCartao(dados.getString(1), dados.optString(2));
+                break;
+            case "valores":
+                if (cartao != null) mostrarValores(dados.getJSONArray(1));
+                break;
+            case "salva":
+                int correcoes = dados.getInt(1);
+                if (correcoes == 0) terminarCartao(R.drawable.ficha_certa, "Já estava certa");
+                else terminarCartao(R.drawable.etapa_feita, correcoes + (correcoes == 1 ? " correção em " : " correções em ")
+                        + dados.getInt(2) + " s");
+                break;
+            case "parada":
+                if (cartoes.getChildCount() > 0) {
+                    TextView t = cartoes.getChildAt(0).findViewById(R.id.situacao);
+                    t.append(", continua na lista");
+                }
+                break;
+            case "falhou":
+                terminarCartao(R.drawable.ficha_falhou, "Não concluída: " + dados.getString(1));
+                break;
+            default:
         }
-        acao.setText("Tocando em " + legenda);
+    }
+
+    private void abrirCartao(String nome, String data) {
+        terminarCartao(R.drawable.ficha_falhou, "Interrompida");
+        cartao = getLayoutInflater().inflate(R.layout.ficha, cartoes, false);
+        dataCartao = data;
+        ((TextView) cartao.findViewById(R.id.nome)).setText(nome);
+        situacao("Abrindo a ficha");
+        cartoes.addView(cartao, 0);
+        if (cartoes.getChildCount() > MAXIMO_CARTOES) cartoes.removeViewAt(MAXIMO_CARTOES);
+    }
+
+    private void situacao(String texto) {
+        ((TextView) cartao.findViewById(R.id.situacao)).setText(dataCartao.isEmpty() ? texto : dataCartao + "   " + texto);
+    }
+
+    private void mostrarValores(JSONArray lista) throws JSONException {
+        ViewGroup etiquetas = cartao.findViewById(R.id.etiquetas);
+        etiquetas.setVisibility(View.VISIBLE);
+        for (int i = 0; i < etiquetas.getChildCount(); i++) {
+            TextView t = (TextView) etiquetas.getChildAt(i);
+            t.setVisibility(i < lista.length() ? View.VISIBLE : View.GONE);
+            if (i < lista.length()) t.setText(lista.getString(i));
+        }
+    }
+
+    private void terminarCartao(int resultado, String texto) {
+        if (cartao == null) return;
+        situacao(texto);
+        ((TextView) cartao.findViewById(R.id.situacao)).setTextColor(
+                getColor(resultado == R.drawable.ficha_falhou ? R.color.coral : R.color.suave));
+        cartao.setBackgroundResource(R.drawable.cartao);
+        cartao.findViewById(R.id.girando).setVisibility(View.GONE);
+        ImageView sinal = cartao.findViewById(R.id.resultado);
+        sinal.setImageResource(resultado);
+        sinal.setVisibility(View.VISIBLE);
+        sinal.setScaleX(.4f);
+        sinal.setScaleY(.4f);
+        sinal.animate().scaleX(1).scaleY(1).setDuration(250);
+        cartao = null;
+    }
+
+    /** Troca os cartões pelo registro escrito, e vice-versa. */
+    private void alternarDetalhes() {
+        View registroTodo = findViewById(R.id.rolagem);
+        boolean mostrar = registroTodo.getVisibility() != View.VISIBLE;
+        registroTodo.setVisibility(mostrar ? View.VISIBLE : View.GONE);
+        findViewById(R.id.rolagem_cartoes).setVisibility(mostrar ? View.GONE : View.VISIBLE);
+        ((TextView) findViewById(R.id.detalhes)).setText(mostrar ? "Fichas" : "Detalhes");
     }
 
     private void telaCheia(boolean ligar) {
@@ -496,7 +579,6 @@ public class Tela extends Activity implements Vigia.Ouvinte {
         boolean robo = estado.equals("executando") || estado.equals("abrindo");
         findViewById(R.id.topo).setVisibility(parado ? View.VISIBLE : View.GONE);
         findViewById(R.id.resumo).setVisibility(cheia ? View.GONE : View.VISIBLE);
-        findViewById(R.id.rolagem).setVisibility(robo && !cheia ? View.VISIBLE : View.GONE);
         findViewById(R.id.dados).setVisibility(robo && !cheia ? View.VISIBLE : View.GONE);
         findViewById(R.id.barra).setVisibility(robo ? View.VISIBLE : View.GONE);
         findViewById(R.id.linha_cheia).setVisibility(cheia ? View.VISIBLE : View.GONE);

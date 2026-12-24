@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:layout_marginBottom="8dp" android:background="@drawable/cartao_atual" android:gravity="center_vertical"
+    android:orientation="horizontal" android:padding="12dp">
+    <FrameLayout android:layout_width="34dp" android:layout_height="34dp" android:layout_marginEnd="12dp">
+        <ProgressBar android:id="@+id/girando" style="@android:style/Widget.Material.ProgressBar.Small" android:layout_width="match_parent"
+            android:layout_height="match_parent" android:indeterminateTint="@color/verde"/>
+        <ImageView android:id="@+id/resultado" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:importantForAccessibility="no" android:visibility="gone"/>
+    </FrameLayout>
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:id="@+id/nome" style="@style/Titulo" android:textSize="16sp" android:maxLines="1" android:ellipsize="end"/>
+        <TextView android:id="@+id/situacao" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:maxLines="2" android:ellipsize="end" android:textColor="@color/verde" android:textSize="14sp"/>
+        <LinearLayout android:id="@+id/etiquetas" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" android:orientation="horizontal" android:visibility="gone">
+            <TextView style="@style/Etiqueta"/>
+            <TextView style="@style/Etiqueta"/>
+            <TextView style="@style/Etiqueta"/>
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>
