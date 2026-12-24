@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import threading
 import time
+from collections import Counter
 from dataclasses import dataclass, replace
 
 from selenium.common.exceptions import (
@@ -47,7 +48,11 @@ X_LOGIN = "/html/body/div[1]/div/div/div/div/form/footer/button"
 X_FERRAMENTAS = '//*[@id="left-panel"]/div/nav/ul/li[10]/a'
 X_FICHA_OPERADOR = '//*[@id="left-panel"]/div/nav/ul/li[10]/ul/li[1]/a'
 X_LISTA = '//*[@id="maintable"]'
-X_INSERIR = '//*[@id="maintable"]/tbody/tr[1]/td[12]/button'
+X_CORPO_LISTA = '//*[@id="maintable"]/tbody'
+X_PROXIMA = (
+    '//*[@id="maintable"]/following::li'
+    '[normalize-space(.)="›" or normalize-space(.)="»"][1]'
+)
 X_TABELA = "/html/body/div[1]/div/div/div/div[3]/div[1]/table/tbody"
 X_SELECIONAR_TODAS = (
     "/html/body/div[1]/div/div/div/div[3]/div[1]/table/thead/tr/th[1]/label"
@@ -56,6 +61,7 @@ X_SELECIONAR_LINHA = ".//input[@type='checkbox']"
 X_CAMPOS = ('//*[@id="fazenda"]', '//*[@id="zona"]', '//*[@id="talhao"]')
 X_ALTERAR = "/html/body/div[1]/div/div/div/div[2]/form/div/div[3]/button"
 X_SALVAR = "/html/body/div[1]/div/div/div/div[3]/div[2]/button[2]"
+X_CANCELAR = "/html/body/div[1]/div/div/div/div[3]/div[2]/button[1]"
 X_ABA = "/html/body/div[1]/div/div/div/div[3]/div[1]/nav/span/ul/li[3]/a"
 CSS_ANIMACAO = "div.router-animation-container"
 
@@ -293,6 +299,11 @@ class Automacao:
         try:
             self._dizer("info", "Abrindo o Chrome...")
             self._driver = self._criar_driver(self._dados, self._dizer, self._parar)
+            self._paradas = {}  # ver _escolher
+            self._minimo = 0
+            self._anterior = None
+            self._vezes = 0
+            self._dados_paradas = self._dados
             self._entrar()
             self._aguardar_filtros()
             self._percorrer_fichas()
@@ -381,9 +392,7 @@ class Automacao:
         while True:
             self._ponto()
             try:
-                self._esperar(
-                    EC.presence_of_element_located((By.XPATH, X_INSERIR)), 20
-                )
+                self._esperar(lambda _d: any(self._ler_lista()), 20)
             except TimeoutException:
                 self._dizer(
                     "aviso",
@@ -394,6 +403,16 @@ class Automacao:
                 continue
 
             try:
+                if self._escolher(self._ler_lista()) is None:
+                    if self._proxima_pagina():
+                        continue
+                    self._dizer(
+                        "aviso",
+                        "As fichas que restam na lista já foram preenchidas. Ajuste o "
+                        "filtro no portal e clique em Continuar, ou clique em Parar.",
+                    )
+                    self._aguardar_usuario()
+                    continue
                 self._processar_ficha()
             except (FalhaFicha, WebDriverException) as erro:
                 if navegador_fechado(erro):
@@ -405,9 +424,120 @@ class Automacao:
                 )
                 self._aguardar_usuario()
 
+    def _ler_lista(self):
+        """O que identifica a ficha em cada linha da lista.
+
+        São as 7 primeiras colunas (até a data); as outras mudam depois do
+        ajuste. None se não dá para abrir: o portal desabilita o botão Alterar
+        de algumas.
+        """
+        return self._driver.execute_script(
+            "const t = document.evaluate(arguments[0], document, null, 9, null)"
+            ".singleNodeValue;"
+            "return t ? [...t.children].filter(l => l.tagName === 'TR').map(l =>"
+            " l.cells[11] && l.cells[11].querySelector('button:enabled')"
+            " ? [...l.cells].slice(0, 7).map(c => c.textContent.trim()).join('|')"
+            " : null) : [];",
+            X_CORPO_LISTA,
+        )
+
+    def _escolher(self, lista):
+        """Posição da primeira ficha ainda não preenchida, ou None.
+
+        Normalmente a ficha salva some e a de baixo sobe. Com o equipamento
+        inativo ela continua na lista: fica anotada em _paradas e é pulada. A
+        anotação é pelo texto da linha, e não pela posição, para nenhuma ficha
+        ser pulada quando as outras sobem.
+        """
+        if self._dados != self._dados_paradas:
+            # Com outro modo ou valores, vale a pena abrir de novo as que ficaram.
+            self._paradas.clear()
+            self._minimo = 0
+            self._dados_paradas = self._dados
+        vistas = Counter()
+        for indice, texto in enumerate(lista):
+            if texto is None or indice < self._minimo:
+                continue
+            vistas[texto] += 1
+            quantas, total = self._paradas.get(texto, (0, 0))
+            # Se sumiram linhas iguais depois da anotação, o portal só demorou.
+            if vistas[texto] > quantas - max(0, total - lista.count(texto)):
+                return indice
+        return None
+
+    def _abrir_ficha(self):
+        def abrir(driver):
+            lista = self._ler_lista()
+            indice = self._escolher(lista)
+            if indice is None:
+                return False
+            botao = driver.find_element(
+                By.XPATH, f"{X_CORPO_LISTA}/tr[{indice + 1}]/td[12]//button"
+            )
+            driver.execute_script(
+                "arguments[0].scrollIntoView(); arguments[0].click();", botao
+            )
+            return lista[indice], indice, lista.count(lista[indice])
+
+        return self._esperar(abrir)
+
+    def _conferir_saida(self, texto, indice, iguais, corrigidas, conteudo):
+        """Depois de salvar: a ficha saiu da lista ou ficou parada nela?"""
+        try:
+            self._esperar(lambda _d: any(self._ler_lista()), 20)
+        except TimeoutException:
+            return
+
+        def saiu(_driver):
+            lista = self._ler_lista()
+            return any(lista) and lista.count(texto) < iguais
+
+        # Abriu a mesma ficha de novo: ela estava em outra página da lista, ou o
+        # texto dela mudou na lista.
+        repetida = not corrigidas and self._anterior == (indice, conteudo)
+        self._vezes = self._vezes + 1 if repetida else 1
+        self._anterior = (indice, conteudo)
+        parada = repetida
+        try:
+            # A lista antiga pode aparecer um instante antes de ser atualizada.
+            self._esperar(saiu, 3)
+            if repetida:
+                self._minimo = indice + 1
+        except TimeoutException:
+            parada = True
+        if parada:
+            self._paradas[texto] = (self._paradas.get(texto, (0, 0))[0] + 1, iguais)
+            self._dizer("info", "Esta ficha continua na lista. Passando para a seguinte.")
+        elif texto in self._paradas:  # saiu uma igual às que ficaram paradas
+            self._paradas[texto] = (self._paradas[texto][0], iguais - 1)
+        if self._vezes >= 4:
+            self._anterior = None
+            raise FalhaFicha("a mesma ficha voltou várias vezes")
+
+    def _proxima_pagina(self):
+        """Todas desta página já foram preenchidas: tenta a página seguinte."""
+        itens = self._driver.find_elements(By.XPATH, X_PROXIMA)
+        if not itens or "disabled" in (itens[0].get_attribute("class") or "").split():
+            return False
+        antes = self._ler_lista()
+        self._driver.execute_script(
+            "(arguments[0].querySelector('a, button') || arguments[0]).click();", itens[0]
+        )
+
+        def mudou(_driver):
+            lista = self._ler_lista()
+            return any(lista) and lista != antes
+
+        try:
+            self._esperar(mudou, 20)
+        except TimeoutException:
+            return False
+        self._minimo = 0
+        return True
+
     def _processar_ficha(self):
         self._dizer("info", f"Abrindo a ficha {self.fichas + 1}...")
-        self._clicar(X_INSERIR)
+        ficha = self._abrir_ficha()
         self._pagina_pronta()
         try:
             self._esperar(lambda d: d.find_elements(By.XPATH, X_TABELA + "/tr"))
@@ -421,11 +551,18 @@ class Automacao:
             corrigidas += self._corrigir_linhas()
 
         self._ponto()
+        conteudo = self._ler_tabela()
         try:
-            self._clicar_liberado(X_SALVAR)
+            self._clicar_liberado(X_SALVAR, 30 if corrigidas else 3)
         except (TimeoutException, WebDriverException) as erro:
             if navegador_fechado(erro):
                 raise
+            # Sem nada para preencher, o portal pode não liberar o Salvar.
+            if not corrigidas and self._driver.find_elements(By.XPATH, X_CANCELAR):
+                self._clicar(X_CANCELAR)
+                self._dizer("info", "Nada para preencher nesta ficha.")
+                self._conferir_saida(*ficha, corrigidas, conteudo)
+                return
             raise FalhaFicha("não foi possível clicar em Salvar") from erro
         self._esperar_salvar()
 
@@ -436,6 +573,7 @@ class Automacao:
             f"Ficha {self.fichas} salva em {time.monotonic() - aberta:.0f} s "
             f"({corrigidas} correções).",
         )
+        self._conferir_saida(*ficha, corrigidas, conteudo)
 
     def _linhas(self):
         return self._driver.find_elements(By.XPATH, X_TABELA + "/tr")

@@ -110,6 +110,31 @@ def test_campo_em_branco_nao_repete_a_cada_linha(executar):
     assert e.robo.linhas == 1
 
 
+# (consulta, ids na ordem em que devem ser salvos)
+PARADAS = [
+    ("?fichas=4&paradas=1,2", [1, 2, 3, 4]),
+    ("?fichas=3&paradas=1&iguais=1", [1, 2, 3]),
+    ("?fichas=5&paradas=1,2,4&porpagina=2", [1, 2, 3, 4, 4, 5]),
+    ("?fichas=3&travadas=1&paradas=2&carimbo=11", [2, 3]),
+    ("?fichas=3&cheias=1,2", [3]),
+]
+
+
+@pytest.mark.parametrize("consulta, ordem", PARADAS)
+def test_ficha_que_continua_na_lista_e_pulada(executar, consulta, ordem):
+    e = executar(consulta)
+    e.comecar(DADOS)
+    e.ate(automacao.AGUARDANDO)
+    assert e.driver.execute_script("return quais") == ordem
+
+
+def test_ficha_parada_cujo_texto_muda_na_lista(executar):
+    e = executar("?fichas=3&paradas=1&carimbo=1")
+    e.comecar(DADOS)
+    e.ate(automacao.AGUARDANDO)
+    assert e.driver.execute_script("return quais") == [1, 1, 2, 3]
+
+
 def test_menu_redesenhado_depois_do_login(executar):
     e = executar("?fichas=1&instavel=1")
     e.comecar(DADOS)

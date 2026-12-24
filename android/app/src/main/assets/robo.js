@@ -15,12 +15,14 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
     ferramentas: '//*[@id="left-panel"]/div/nav/ul/li[10]/a',
     fichaOperador: '//*[@id="left-panel"]/div/nav/ul/li[10]/ul/li[1]/a',
     lista: '//*[@id="maintable"]',
-    inserir: '//*[@id="maintable"]/tbody/tr[1]/td[12]/button',
+    corpoLista: '//*[@id="maintable"]/tbody',
+    proxima: '//*[@id="maintable"]/following::li[normalize-space(.)="›" or normalize-space(.)="»"][1]',
     tabela: "/html/body/div[1]/div/div/div/div[3]/div[1]/table/tbody",
     todas: "/html/body/div[1]/div/div/div/div[3]/div[1]/table/thead/tr/th[1]/label",
     campos: ['//*[@id="fazenda"]', '//*[@id="zona"]', '//*[@id="talhao"]'],
     alterar: "/html/body/div[1]/div/div/div/div[2]/form/div/div[3]/button",
     salvar: "/html/body/div[1]/div/div/div/div[3]/div[2]/button[2]",
+    cancelar: "/html/body/div[1]/div/div/div/div[3]/div[2]/button[1]",
     aba: "/html/body/div[1]/div/div/div/div[3]/div[1]/nav/span/ul/li[3]/a"
   };
   var NOMES = ["Fazenda", "Zona", "Talhão"];
@@ -34,6 +36,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
 
   var dados, avisar, estado = "ocioso", parou, liberar = null, pausado, salvando;
   var fichas = 0, linhas = 0, semResposta;
+  var paradas, minimo, aberta, anterior;  // ver escolher()
 
   function dizer(nivel, texto) { avisar("log", [nivel, texto]); }
   function mudar(novo) { estado = novo; avisar("estado", novo); }
@@ -197,15 +200,107 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
     return corrigidas;
   }
 
+  /*
+   * O que identifica a ficha em cada linha da lista: as 7 primeiras colunas (até
+   * a data). As outras mudam depois do ajuste. null se não dá para abrir: o
+   * portal desabilita o botão Alterar de algumas.
+   */
+  function lerLista() {
+    var corpo = achar(X.corpoLista);
+    if (!corpo) return [];
+    return Array.prototype.filter.call(corpo.children, function (e) { return e.tagName === "TR"; })
+      .map(function (l) {
+        var botao = l.cells[11] && l.cells[11].querySelector("button");
+        if (!botao || botao.disabled) return null;
+        return Array.prototype.slice.call(l.cells, 0, 7)
+          .map(function (c) { return c.textContent.trim(); }).join("|");
+      });
+  }
+  function temFichas() { return lerLista().some(function (t) { return t !== null; }); }
+  function quantas(lista, texto) { return lista.filter(function (t) { return t === texto; }).length; }
+
+  /*
+   * Normalmente a ficha salva some e a de baixo sobe. Com o equipamento inativo
+   * ela continua na lista: fica anotada em "paradas" e é pulada. A anotação é
+   * pelo texto da linha, e não pela posição, para nenhuma ficha ser pulada
+   * quando as outras sobem.
+   */
+  function escolher(lista) {
+    var vistas = {};
+    for (var i = minimo; i < lista.length; i++) {
+      var t = lista[i];
+      if (t === null) continue;
+      vistas[t] = (vistas[t] || 0) + 1;
+      // Se sumiram linhas iguais depois da anotação, o portal só demorou.
+      var p = paradas[t];
+      if (vistas[t] > (p ? p.n - Math.max(0, p.total - quantas(lista, t)) : 0)) return i;
+    }
+    return -1;
+  }
+
+  /* Depois de salvar: a ficha saiu da lista ou ficou parada nela? */
+  async function conferirSaida(corrigidas, conteudo) {
+    if (!aberta) return;
+    var ficha = aberta; aberta = null;
+    try { await esperar(temFichas, 20); }
+    catch (e) { if (e instanceof Tempo) return; throw e; }
+    var saiu = true;
+    // A lista antiga pode aparecer por um instante antes de o portal atualizá-la.
+    try { await esperar(function () { return temFichas() && quantas(lerLista(), ficha.texto) < ficha.iguais; }, 3); }
+    catch (e) { if (!(e instanceof Tempo)) throw e; saiu = false; }
+    // Abriu a mesma ficha de novo: ela estava em outra página da lista, ou o
+    // texto dela mudou na lista.
+    var repetida = corrigidas === 0 && anterior && anterior.indice === ficha.indice && anterior.conteudo === conteudo;
+    var vezes = repetida ? anterior.vezes + 1 : 1;
+    if (!saiu || repetida) {
+      var p = paradas[ficha.texto];
+      paradas[ficha.texto] = { n: (p ? p.n : 0) + 1, total: ficha.iguais };
+      if (saiu) minimo = ficha.indice + 1;
+      dizer("info", "Esta ficha continua na lista. Passando para a seguinte.");
+    } else if (paradas[ficha.texto]) {
+      paradas[ficha.texto].total = ficha.iguais - 1;  // saiu uma igual às paradas
+    }
+    anterior = { indice: ficha.indice, conteudo: conteudo, vezes: vezes };
+    if (vezes >= 4) {
+      anterior = null;
+      throw new Falha("a mesma ficha voltou várias vezes");
+    }
+  }
+
+  /* Todas desta página já foram preenchidas: tenta a página seguinte da lista. */
+  async function proximaPagina() {
+    var item = achar(X.proxima);
+    if (!item || item.classList.contains("disabled")) return false;
+    var antes = lerLista().join("\n");
+    (item.querySelector("a, button") || item).click();
+    try { await esperar(function () { return temFichas() && lerLista().join("\n") !== antes; }, 20); }
+    catch (e) { if (!(e instanceof Tempo)) throw e; return false; }
+    minimo = 0;
+    return true;
+  }
+
+  function conteudoFicha() {
+    return lerLinhas().map(function (l) { return l.textContent; }).join("|");
+  }
+
   async function processarFicha() {
     if (fichaAberta()) dizer("info", "Continuando a ficha aberta...");
     else {
       dizer("info", "Abrindo a ficha " + (fichas + 1) + "...");
-      await clicar(X.inserir);
+      await esperar(function () {
+        var lista = lerLista(), i = escolher(lista);
+        if (i < 0) return false;
+        aberta = { texto: lista[i], indice: i, iguais: quantas(lista, lista[i]) };
+        var linha = Array.prototype.filter.call(achar(X.corpoLista).children, function (e) { return e.tagName === "TR"; })[i];
+        var botao = linha.cells[11].querySelector("button");
+        botao.scrollIntoView({ block: "center" });
+        botao.click();
+        return true;
+      });
     }
     try { await esperar(function () { return lerLinhas().length; }); }
     catch (e) { throw e instanceof Tempo ? new Falha("a tabela da ficha não carregou") : e; }
-    var aberta = Date.now();
+    var inicio = Date.now();
     semResposta = false;
     await dormir(100);
     var corrigidas = await corrigirLinhas();
@@ -213,7 +308,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
     // A segunda página pode aparecer um pouco depois da tabela. O tempo gasto
     // corrigindo as linhas já conta para essa espera.
     var temAba = true;
-    try { await esperar(function () { return achar(X.aba); }, Math.max(0, 1.5 - (Date.now() - aberta) / 1000)); }
+    try { await esperar(function () { return achar(X.aba); }, Math.max(0, 1.5 - (Date.now() - inicio) / 1000)); }
     catch (e) { if (!(e instanceof Tempo)) throw e; temAba = false; }
     if (temAba && !achar(X.aba).parentElement.classList.contains("disabled")) {
       var texto = function () { return lerLinhas().map(function (l) { return l.textContent; }).join("|"); };
@@ -228,8 +323,18 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
     }
 
     await ponto();
-    try { await clicar(X.salvar); }
-    catch (e) { throw e instanceof Tempo ? new Falha("não foi possível clicar em Salvar") : e; }
+    var conteudo = conteudoFicha();
+    try { await clicar(X.salvar, corrigidas ? 30 : 3); }
+    catch (e) {
+      // Sem nada para preencher, o portal pode não liberar o Salvar.
+      if (e instanceof Tempo && !corrigidas && achar(X.cancelar)) {
+        await clicar(X.cancelar);
+        dizer("info", "Nada para preencher nesta ficha.");
+        await conferirSaida(corrigidas, conteudo);
+        return;
+      }
+      throw e instanceof Tempo ? new Falha("não foi possível clicar em Salvar") : e;
+    }
     salvando = true;
     function animando() {
       var e = document.querySelector("div.router-animation-container");
@@ -241,7 +346,8 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
     } catch (e) { throw e instanceof Tempo ? new Falha("o portal não confirmou o salvamento") : e; }
     finally { salvando = false; }
     fichas++; contar();
-    dizer("ok", "Ficha " + fichas + " salva em " + Math.round((Date.now() - aberta) / 1000) + " s (" + corrigidas + " correções).");
+    dizer("ok", "Ficha " + fichas + " salva em " + Math.round((Date.now() - inicio) / 1000) + " s (" + corrigidas + " correções).");
+    await conferirSaida(corrigidas, conteudo);
   }
 
   async function entrar() {
@@ -279,7 +385,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
 
   async function percorrer() {
     for (;;) {
-      try { await esperar(function () { return fichaAberta() || achar(X.inserir); }, 20); }
+      try { await esperar(function () { return fichaAberta() || temFichas(); }, 20); }
       catch (e) {
         if (e instanceof Retomar) continue;
         if (!(e instanceof Tempo)) throw e;
@@ -287,7 +393,15 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
         await aguardarUsuario();
         continue;
       }
-      try { await processarFicha(); }
+      try {
+        if (!fichaAberta() && escolher(lerLista()) < 0) {
+          if (await proximaPagina()) continue;
+          dizer("aviso", "As fichas que restam na lista já foram preenchidas. Ajuste o filtro no portal e toque em Continuar, ou toque em Parar.");
+          await aguardarUsuario();
+          continue;
+        }
+        await processarFicha();
+      }
       catch (e) {
         if (e instanceof Cancelado) throw e;
         if (e instanceof Retomar) continue;
@@ -303,6 +417,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
       if (estado !== "ocioso") return;
       dados = novos; avisar = funcao;
       fichas = novos.fichas || 0; linhas = novos.linhas || 0;
+      paradas = {}; minimo = 0; aberta = anterior = null;
       parou = pausado = salvando = false; liberar = null;
       estado = "abrindo";
       try {
@@ -324,6 +439,9 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
     pausar: function () { if (estado === "executando") { pausado = true; mudar("pausado"); } },
     continuar: function (novos) {
       if (estado !== "pausado" && estado !== "aguardando") return;
+      // Com outro modo ou valores, vale a pena abrir de novo as que ficaram.
+      if (novos.modo !== dados.modo || novos.valores.join() !== dados.valores.join()) paradas = {};
+      minimo = 0;
       dados.modo = novos.modo; dados.valores = novos.valores;
       mudar("executando"); soltar();
     },

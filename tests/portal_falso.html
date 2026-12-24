@@ -19,20 +19,33 @@ function login(){ r.innerHTML = casca(`<div><form onsubmit="return false"><field
 // dados nesse intervalo se perdem, como acontece no portal real.
 function entrar(){ lista(); if(q.get("instavel")){ const t=setInterval(()=>lista(),1); setTimeout(()=>clearInterval(t),2500); } }
 const menu = `<aside id="left-panel"><div><nav><ul>${"<li></li>".repeat(9)}<li><a>F</a><ul><li><a onclick="lista(1)">Ficha</a></li></ul></li></ul></nav></div></aside>`;
-function lista(mostrar){ r.innerHTML = menu + `<div class="router-animation-container"></div>` + (mostrar ? `<button id="filtrar" onclick="filtrado=true;lista(1)">Filtrar</button><table id="maintable"><tbody></tbody></table>` : "");
- if(mostrar && filtrado) setTimeout(()=>{ if(fichas>0) document.querySelector("#maintable tbody").innerHTML =
-  `<tr>${"<td>x</td>".repeat(11)}<td><button onclick="abrir()">+</button></td></tr>`; }, 600); }
-function abrir(){ linhas = novas(); sel = new Set(); pagina2 = false; ficha(); }
+// ?paradas=1,3: fichas que continuam na lista depois de salvas (equipamento inativo).
+// ?iguais=1: todas as linhas da lista têm o mesmo texto. ?porpagina=N: divide a lista.
+// ?cheias=1: fichas sem nada para preencher; nelas o portal só libera Salvar se algo mudar.
+const cheias = (q.get("cheias") || "").split(",").map(Number);
+// ?carimbo=11: o texto dessa coluna muda a cada salvamento.
+// ?travadas=1: fichas com o botão de abrir desabilitado.
+const travadas = (q.get("travadas") || "").split(",").map(Number), carimbo = +q.get("carimbo");
+const paradas = (q.get("paradas") || "").split(",").map(Number), porPagina = +(q.get("porpagina") || 100);
+let mudou = true, ids = Array.from({length: fichas}, (_, i) => i + 1), dadosFicha = {}, atual, quais = [], pag = 1;
+function lista(mostrar){ r.innerHTML = menu + `<div class="router-animation-container"></div>` + (mostrar ? `<button id="filtrar" onclick="filtrado=true;lista(1)">Filtrar</button><table id="maintable"><tbody></tbody></table><ul class="pagination"></ul>` : "");
+ if(mostrar && filtrado) setTimeout(()=>{ pag = 1; linhasLista(); }, 600); }
+function linhasLista(){ const total = Math.max(1, Math.ceil(ids.length / porPagina));
+ document.querySelector("#maintable tbody").innerHTML = ids.slice((pag-1)*porPagina, pag*porPagina).map(id =>
+  `<tr>${Array.from({length: 11}, (_, c) => `<td>${c == 0 ? (q.get("iguais") ? "igual" : "ficha " + id) : "x"}${carimbo == c + 1 ? quais.length : ""}</td>`).join("")}<td><button ${travadas.includes(id) ? "disabled" : ""} onclick="abrir(${id})">Alterar</button></td><td><button>Detalhes</button></td></tr>`).join("");
+ document.querySelector(".pagination").innerHTML = `<li class="${pag==1?"disabled":""}"><a onclick="mudarPagina(-1)">‹</a></li><li class="active"><a>${pag}</a></li><li class="${pag==total?"disabled":""}"><a onclick="mudarPagina(1)">›</a></li>`; }
+function mudarPagina(n){ const total = Math.ceil(ids.length / porPagina); if(pag+n>=1 && pag+n<=total){ pag += n; setTimeout(linhasLista, 300); } }
+function abrir(id){ atual = id; linhas = dadosFicha[id] || (cheias.includes(id) ? [[1,2,3],[1,2,3]] : novas()); mudou = !cheias.includes(id); sel = new Set(); pagina2 = false; ficha(); }
 function ficha(){ r.innerHTML = casca(`<div>t</div><div><form onsubmit="return false"><div><div><input id="fazenda"><input id="zona"></div><div><input id="talhao"></div><div><button onclick="alterar()">Alterar</button></div></div></form></div>
  <div><div><table><thead><tr><th><label onclick="todas()">todas</label></th></tr></thead><tbody>${linhas.map((l,i)=>
  `<tr><td><input type="checkbox" ${sel.has(i)?"checked":""} onclick="sel.has(${i})?sel.delete(${i}):sel.add(${i})"></td><td>a</td><td>b</td><td>c</td>${l.map(v=>`<td>${v}</td>`).join("")}</tr>`).join("")}</tbody></table>
  ${q.get("aba")?`<nav><span><ul><li><a>&lt;</a></li><li><a>1</a></li><li><a onclick="aba()">2</a></li></ul></span></nav>`:""}</div>
- <div><button>Cancelar</button><button onclick="salvar()">Salvar</button></div></div>`); }
+ <div><button onclick="lista(1)">Cancelar</button><button ${mudou ? "" : "disabled"} onclick="salvar()">Salvar</button></div></div>`); }
 function todas(){ sel = sel.size ? new Set() : new Set(linhas.keys()); ficha(); }
 function alterar(){ const v=["fazenda","zona","talhao"].map(i=>document.getElementById(i).value);
  for(const i of sel) linhas[i]=linhas[i].map((x,c)=>v[c]===""?x:+v[c]); sel.clear(); ficha(); }
 function aba(){ if(!pagina2){ salvas.push(linhas); pagina2=true; linhas=novas(); ficha(); } }
-function salvar(){ if(q.get("travar")) return; salvas.push(linhas); fichas--; setTimeout(()=>{ lista(1);
+function salvar(){ if(q.get("travar")) return; salvas.push(linhas); quais.push(atual); dadosFicha[atual] = linhas; if(!paradas.includes(atual)){ ids = ids.filter(i => i !== atual); fichas--; } setTimeout(()=>{ lista(1);
  const e=document.querySelector(".router-animation-container"); e.classList.add("active"); setTimeout(()=>e.classList.remove("active"),400); },300); }
 login();
 </script></body></html>
