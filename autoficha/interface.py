@@ -94,7 +94,6 @@ class Janela(ctk.CTk):
         self.flutuante = None
         self.estado_janela = None  # guardado enquanto o app sai da frente
         self.barra_a_vista = True
-        self.lugar_barra = (0, 0)
         self.lugar_flutuante = None  # onde o usuário arrastou
         self.registros = []  # caixas onde o log é escrito
 
@@ -574,9 +573,21 @@ class Janela(ctk.CTk):
         if na_frente is None or na_frente == self.barra_a_vista:
             return
         self.barra_a_vista = na_frente
-        x, y = self.lugar_barra
-        # Muda de lugar em vez de esconder: reaparecer tiraria o foco do Chrome.
-        self.flutuante.geometry(f"+{x}+{y}" if na_frente else f"+{x}+{y + 20000}")
+        self._posicionar_barra()
+
+    def _posicionar_barra(self):
+        """No centro da parte de baixo da tela, ou onde o usuário a colocou."""
+        barra = self.flutuante
+        largura = max(barra.winfo_width(), barra.winfo_reqwidth())
+        altura = max(barra.winfo_height(), barra.winfo_reqheight())
+        x, y = self.lugar_flutuante or (
+            (barra.winfo_screenwidth() - largura) // 2,
+            barra.winfo_screenheight() - altura - 10,
+        )
+        if not self.barra_a_vista:
+            y += 20000  # em vez de esconder: reaparecer tiraria o foco do Chrome
+        if (x, y) != (barra.winfo_x(), barra.winfo_y()):
+            barra.geometry(f"+{x}+{y}")
 
     def _mostrar_flutuante(self, mostrar):
         """Com o Chrome em tela cheia, uma barra por cima dele traz os controles."""
@@ -584,6 +595,7 @@ class Janela(ctk.CTk):
             self.flutuante.destroy()
             self.flutuante = None
         if not mostrar:
+            self.lugar_flutuante = None  # na próxima vez, volta ao centro
             return
         estado = self.robo.estado
         texto, cor = ESTADOS[estado]
@@ -616,18 +628,15 @@ class Janela(ctk.CTk):
             side="left", padx=(8, 12)
         )
         barra.update_idletasks()
-        x, y = self.lugar_flutuante or (
-            (self.winfo_screenwidth() - barra.winfo_reqwidth()) // 2,
-            self.winfo_screenheight() - barra.winfo_reqheight() - 60,
-        )
-        self.lugar_barra = (x, y)
         self.barra_a_vista = True
-        barra.geometry(f"+{x}+{y}")
+        self._posicionar_barra()
         self._acompanhar_chrome()
+        # O tamanho final só é conhecido depois que o Windows aplica a escala da tela.
+        barra.bind("<Configure>", lambda e: self._posicionar_barra() if e.widget is barra else None)
 
         def arrastar(evento):
-            self.lugar_flutuante = self.lugar_barra = (evento.x_root - 40, evento.y_root - 20)
-            barra.geometry("+{}+{}".format(*self.lugar_flutuante))
+            self.lugar_flutuante = (evento.x_root - 40, evento.y_root - 20)
+            self._posicionar_barra()
 
         rotulo.bind("<B1-Motion>", arrastar)
 

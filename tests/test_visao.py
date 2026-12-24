@@ -155,6 +155,14 @@ def test_janela_do_app_em_segundo_plano(monkeypatch, tmp_path):
     app._alternar_chrome()
     ate(lambda: app.flutuante and app.state() == "withdrawn", 15, app.update)
     assert app.visao.processo
+
+    def no_lugar():  # no centro da parte de baixo da tela
+        b = app.flutuante
+        sobra = b.winfo_screenheight() - b.winfo_y() - b.winfo_height()
+        meio = b.winfo_x() + b.winfo_width() / 2
+        return 0 <= sobra <= 12 and abs(meio - b.winfo_screenwidth() / 2) <= 2
+
+    ate(no_lugar, 5, app.update)
     for na_frente in (False, True):  # foi a outro programa e voltou
         monkeypatch.setattr(app.visao, "na_frente", lambda: na_frente)
         ate(lambda: (app.flutuante.winfo_y() < 10000) == na_frente, 5, app.update)
