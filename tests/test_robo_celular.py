@@ -78,6 +78,17 @@ def test_parciais_duas_abas(navegador):
     assert navegador.execute_script("return salvas") == [certa, certa]
 
 
+def test_campo_em_branco_nao_repete_a_cada_linha(navegador):
+    inicio = time.monotonic()
+    comecar(navegador, "?fichas=1&linhas=30", valores=("7", "", "9"))
+    while not navegador.execute_script("return salvas.length"):
+        assert time.monotonic() - inicio < 15
+        time.sleep(0.05)
+    assert navegador.execute_script("return salvas") == [[[7, 0, 9]] * 30]
+    logs = [v[1] for t, v in navegador.execute_script("return ev") if t == "log"]
+    assert sum(l.startswith("Linha") for l in logs) == 1
+
+
 def test_menu_instavel_depois_do_login(navegador):
     comecar(navegador, "?fichas=1&instavel=1")
     ate(navegador, "aguardando")

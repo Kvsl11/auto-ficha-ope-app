@@ -102,6 +102,14 @@ def test_espera_o_usuario_filtrar_antes_de_abrir_fichas(executar):
     assert e.robo.fichas == 2
 
 
+def test_campo_em_branco_nao_repete_a_cada_linha(executar):
+    e = executar("?fichas=1&linhas=30")
+    e.comecar(Dados("user", "certa", automacao.ZERADAS, "7", "", "9", False))
+    e.ate(automacao.AGUARDANDO)
+    assert e.salvas() == [[[7, 0, 9]] * 30]
+    assert e.robo.linhas == 1
+
+
 def test_menu_redesenhado_depois_do_login(executar):
     e = executar("?fichas=1&instavel=1")
     e.comecar(DADOS)

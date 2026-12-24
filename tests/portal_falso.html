@@ -5,7 +5,7 @@
 const q = new URLSearchParams(location.search);
 const modo = q.get("modo") || "zeradas";
 const novas = () => modo === "zeradas"
-  ? [[0,0,0],[0,0,0],[0,0,0]]
+  ? Array.from({length: +(q.get("linhas") || 3)}, () => [0,0,0])
   : [[0,0,0],[101,2,33],[101,0,33],["","",""],[0,0,0]];
 let filtrado = !q.get("filtro");  // ?filtro=1: a lista só aparece depois de filtrar
 let fichas = +(q.get("fichas") || 2), salvas = [], linhas, sel, pagina2;

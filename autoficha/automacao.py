@@ -237,6 +237,7 @@ class Automacao:
         return WebDriverWait(
             self._driver,
             segundos,
+            poll_frequency=0.1,
             ignored_exceptions=[NoSuchElementException, StaleElementReferenceException],
         ).until(verificar)
 
@@ -413,8 +414,10 @@ class Automacao:
         except TimeoutException:
             raise FalhaFicha("a tabela da ficha não carregou") from None
 
+        aberta = time.monotonic()
+        self._sem_resposta = False
         corrigidas = self._corrigir_linhas()
-        if self._abrir_segunda_aba():
+        if self._abrir_segunda_aba(aberta):
             corrigidas += self._corrigir_linhas()
 
         self._ponto()
@@ -428,14 +431,28 @@ class Automacao:
 
         self.fichas += 1
         self._contadores()
-        self._dizer("ok", f"Ficha {self.fichas} salva ({corrigidas} correções).")
+        self._dizer(
+            "ok",
+            f"Ficha {self.fichas} salva em {time.monotonic() - aberta:.0f} s "
+            f"({corrigidas} correções).",
+        )
 
     def _linhas(self):
         return self._driver.find_elements(By.XPATH, X_TABELA + "/tr")
 
+    def _ler_tabela(self):
+        """Texto de todas as células de uma vez: bem mais rápido que uma a uma."""
+        return self._driver.execute_script(
+            "const t = document.evaluate(arguments[0], document, null, 9, null)"
+            ".singleNodeValue;"
+            "return t ? [...t.children].filter(l => l.tagName === 'TR')"
+            ".map(l => [...l.cells].map(c => c.innerText)) : [];",
+            X_TABELA,
+        )
+
     def _corrigir_linhas(self):
         corrigidas = 0
-        for indice in range(len(self._linhas())):
+        for indice in range(len(self._ler_tabela())):
             for tentativa in range(3):
                 self._ponto()
                 try:
@@ -457,18 +474,18 @@ class Automacao:
         return corrigidas
 
     def _corrigir_linha(self, indice):
-        linhas = self._linhas()
-        if indice >= len(linhas):
+        tabela = self._ler_tabela()
+        if indice >= len(tabela) or len(tabela[indice]) < 7:
             return 0
-        celulas = linhas[indice].find_elements(By.TAG_NAME, "td")
-        if len(celulas) < 7:
-            return 0
-        if not any(ler_numero(celulas[c].text) == 0 for c in COLUNAS):
+        antes = tabela[indice]
+        zeros = [ler_numero(antes[c]) == 0 for c in COLUNAS]
+        if not any(zeros):
             return 0
 
         zeradas = self._dados.modo == ZERADAS
         # Em "Zeradas" o portal aplica os valores à tabela inteira de uma vez.
-        caixa = celulas[0].find_element(
+        celula = self._linhas()[indice].find_element(By.TAG_NAME, "td")
+        caixa = celula.find_element(
             By.XPATH, X_SELECIONAR_TODAS if zeradas else X_SELECIONAR_LINHA
         )
         if not (caixa.is_displayed() and caixa.is_enabled()):
@@ -478,12 +495,16 @@ class Automacao:
         if zeradas:
             valores = [int(v) if v else None for v in self._dados.valores]
         else:
-            valores = [self._valor_vizinho(linhas, c, indice) for c in COLUNAS]
+            valores = [self._valor_vizinho(tabela, c, indice) for c in COLUNAS]
             if not any(valores):
                 self._dizer(
                     "aviso", f"Linha {indice + 1}: nenhuma linha vizinha com valores."
                 )
                 return 0
+
+        # Sem valor para as colunas zeradas, alterar não mudaria nada nesta linha.
+        if not any(zero and valor for zero, valor in zip(zeros, valores)):
+            return 0
 
         if not caixa.is_selected():
             caixa.click()
@@ -493,6 +514,21 @@ class Automacao:
         self._esperar(EC.element_to_be_clickable((By.XPATH, X_ALTERAR)), 10)
         self._clicar(X_ALTERAR, 10)
 
+        # Sem esperar o portal redesenhar, a próxima linha ainda pareceria zerada
+        # e o mesmo trabalho seria repetido.
+        def mudou(_driver):
+            tabela = self._ler_tabela()
+            return indice >= len(tabela) or tabela[indice] != antes
+
+        try:
+            self._esperar(mudou, 0.5 if self._sem_resposta else 3)
+        except TimeoutException:
+            self._sem_resposta = True  # não espera tudo isso de novo nas próximas
+            self._dizer(
+                "aviso",
+                f"Linha {indice + 1}: o portal não mostrou a alteração. Confira esta ficha.",
+            )
+
         self.linhas += 1
         self._contadores()
         descricao = ", ".join(
@@ -501,23 +537,33 @@ class Automacao:
         self._dizer("ok", f"Linha {indice + 1}: {descricao}")
         return 1
 
-    def _valor_vizinho(self, linhas, coluna, indice):
-        valores = []
-        for linha in linhas:
-            celulas = linha.find_elements(By.TAG_NAME, "td")
-            valores.append(
-                ler_numero(celulas[coluna].text) if coluna < len(celulas) else None
-            )
+    def _valor_vizinho(self, tabela, coluna, indice):
+        valores = [
+            ler_numero(linha[coluna]) if coluna < len(linha) else None
+            for linha in tabela
+        ]
         achado = vizinho_preenchido(valores, indice)
         return None if achado is None else int(achado)
 
-    def _abrir_segunda_aba(self):
+    def _abrir_segunda_aba(self, aberta):
+        # A segunda página pode aparecer um pouco depois da tabela. O tempo gasto
+        # corrigindo as linhas já conta para essa espera.
+        falta = max(0, 1.5 - (time.monotonic() - aberta))
         try:
-            self._clicar_liberado(X_ABA, 3)
+            self._esperar(EC.element_to_be_clickable((By.XPATH, X_ABA)), falta)
         except TimeoutException:
             return False
-        self._pagina_pronta()
-        self._esperar(lambda d: d.find_elements(By.XPATH, X_TABELA + "/tr"))
+        item = self._driver.find_element(By.XPATH, X_ABA + "/..")
+        if "disabled" in (item.get_attribute("class") or "").split():
+            return False
+        primeira = self._ler_tabela()
+        self._clicar_liberado(X_ABA)
+        # Páginas com linhas iguais não mudam o texto: nesse caso, segue após 1 s.
+        try:
+            self._esperar(lambda _d: self._ler_tabela() != primeira, 1)
+        except TimeoutException:
+            pass
+        self._esperar(lambda _d: self._ler_tabela())
         return True
 
     def _esperar_salvar(self):

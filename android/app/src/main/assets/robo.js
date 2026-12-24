@@ -33,7 +33,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
   function FalhaLogin(texto) { this.texto = texto; }
 
   var dados, avisar, estado = "ocioso", parou, liberar = null, pausado, salvando;
-  var fichas = 0, linhas = 0;
+  var fichas = 0, linhas = 0, semResposta;
 
   function dizer(nivel, texto) { avisar("log", [nivel, texto]); }
   function mudar(novo) { estado = novo; avisar("estado", novo); }
@@ -53,7 +53,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
       var valor = condicao();
       if (valor) return valor;
       if (Date.now() > fim) throw new Tempo();
-      await dormir(100);
+      await dormir(40);
     }
   }
 
@@ -143,7 +143,8 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
   async function corrigirLinha(indice) {
     var todas = lerLinhas(), linha = todas[indice];
     if (!linha || linha.cells.length < 7) return 0;
-    if (!COLUNAS.some(function (c) { return lerValor(linha, c) === 0; })) return 0;
+    var zeros = COLUNAS.map(function (c) { return lerValor(linha, c) === 0; });
+    if (zeros.indexOf(true) < 0) return 0;
 
     var zeradas = dados.modo === "zeradas";
     var valores = zeradas
@@ -153,17 +154,19 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
       dizer("aviso", "Linha " + (indice + 1) + ": nenhuma linha vizinha com valores.");
       return 0;
     }
+    // Sem valor para as colunas zeradas, alterar não mudaria nada nesta linha.
+    if (!zeros.some(function (z, i) { return z && valores[i]; })) return 0;
     // Em "Zeradas" o portal aplica os valores à tabela inteira de uma vez.
     var caixa = zeradas ? achar(X.todas) : linha.cells[0].querySelector("input[type=checkbox]");
     if (!caixa) throw new Falha("a caixa de seleção da linha " + (indice + 1) + " não foi encontrada");
     // Já pode estar marcada, se a pessoa assumiu o controle no meio desta linha.
     var marca = linha.cells[0].querySelector("input[type=checkbox]");
     if (!(marca && marca.checked)) caixa.click();
-    await dormir(150);
+    await dormir(40);
     for (var i = 0; i < 3; i++) {
       if (valores[i] !== null) await escrever(X.campos[i], String(valores[i]), 10);
     }
-    await dormir(150);
+    await dormir(40);
     var antes = linha.textContent;
     await clicar(X.alterar, 10);
     // O portal leva um instante para redesenhar a linha.
@@ -171,8 +174,12 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
       await esperar(function () {
         var nova = lerLinhas()[indice];
         return !nova || nova.textContent !== antes;
-      }, 3);
-    } catch (e) { if (!(e instanceof Tempo)) throw e; }
+      }, semResposta ? 0.5 : 3);
+    } catch (e) {
+      if (!(e instanceof Tempo)) throw e;
+      semResposta = true;  // não espera tudo isso de novo nas próximas linhas
+      dizer("aviso", "Linha " + (indice + 1) + ": o portal não mostrou a alteração. Confira esta ficha.");
+    }
 
     linhas++; contar();
     dizer("ok", "Linha " + (indice + 1) + ": " + valores.map(function (v, n) {
@@ -198,13 +205,24 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
     }
     try { await esperar(function () { return lerLinhas().length; }); }
     catch (e) { throw e instanceof Tempo ? new Falha("a tabela da ficha não carregou") : e; }
-    await dormir(300);
+    var aberta = Date.now();
+    semResposta = false;
+    await dormir(100);
     var corrigidas = await corrigirLinhas();
 
+    // A segunda página pode aparecer um pouco depois da tabela. O tempo gasto
+    // corrigindo as linhas já conta para essa espera.
     var temAba = true;
-    try { await clicar(X.aba, 3); } catch (e) { if (!(e instanceof Tempo)) throw e; temAba = false; }
-    if (temAba) {
-      await dormir(800);
+    try { await esperar(function () { return achar(X.aba); }, Math.max(0, 1.5 - (Date.now() - aberta) / 1000)); }
+    catch (e) { if (!(e instanceof Tempo)) throw e; temAba = false; }
+    if (temAba && !achar(X.aba).parentElement.classList.contains("disabled")) {
+      var texto = function () { return lerLinhas().map(function (l) { return l.textContent; }).join("|"); };
+      var primeira = texto();
+      await clicar(X.aba);
+      // Páginas com linhas iguais não mudam o texto: nesse caso, segue após 1 s.
+      try { await esperar(function () { return texto() !== primeira; }, 1); }
+      catch (e) { if (!(e instanceof Tempo)) throw e; }
+      await dormir(100);
       await esperar(function () { return lerLinhas().length; });
       corrigidas += await corrigirLinhas();
     }
@@ -223,7 +241,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
     } catch (e) { throw e instanceof Tempo ? new Falha("o portal não confirmou o salvamento") : e; }
     finally { salvando = false; }
     fichas++; contar();
-    dizer("ok", "Ficha " + fichas + " salva (" + corrigidas + " correções).");
+    dizer("ok", "Ficha " + fichas + " salva em " + Math.round((Date.now() - aberta) / 1000) + " s (" + corrigidas + " correções).");
   }
 
   async function entrar() {
