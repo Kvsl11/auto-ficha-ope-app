@@ -346,7 +346,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
     } catch (e) { throw e instanceof Tempo ? new Falha("o portal não confirmou o salvamento") : e; }
     finally { salvando = false; }
     fichas++; contar();
-    dizer("ok", "Ficha " + fichas + " salva em " + Math.round((Date.now() - inicio) / 1000) + " s (" + corrigidas + " correções).");
+    dizer("ok", "Ficha " + fichas + " salva em " + Math.round((Date.now() - inicio) / 1000) + " s (" + corrigidas + (corrigidas === 1 ? " correção)." : " correções)."));
     await conferirSaida(corrigidas, conteudo);
   }
 

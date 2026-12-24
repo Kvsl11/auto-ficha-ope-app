@@ -571,7 +571,7 @@ class Automacao:
         self._dizer(
             "ok",
             f"Ficha {self.fichas} salva em {time.monotonic() - aberta:.0f} s "
-            f"({corrigidas} correções).",
+            f"({corrigidas} {'correção' if corrigidas == 1 else 'correções'}).",
         )
         self._conferir_saida(*ficha, corrigidas, conteudo)
 

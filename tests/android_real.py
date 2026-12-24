@@ -98,7 +98,11 @@ def main():
     time.sleep(2)
     tocar("pausar")  # nessa hora o botão é Continuar
     foto("7-executando")
-    esperar("linha_cheia", "Aguardando você    Fichas salvas: 2    Linhas: 2", 90)
+    tocar("expandir")
+    time.sleep(1)
+    foto("7b-registro")
+    tocar("expandir")
+    esperar("linha_cheia", "Sua vez    Fichas salvas: 2    Linhas: 2", 90)
     tocar("expandir")
     esperar("instrucao", "Nenhuma ficha pendente")
     foto("8-terminado")

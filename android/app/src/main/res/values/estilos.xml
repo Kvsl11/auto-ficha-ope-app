@@ -1,25 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app">Auto Ficha OPE</string>
-    <color name="mata">#12302C</color>
-    <color name="verde">#2F7A72</color>
-    <color name="verde_escuro">#235D57</color>
-    <color name="folha">#DCEDEA</color>
-    <color name="fundo">#F3F7F6</color>
-    <color name="tinta">#1B2B29</color>
+    <color name="fundo">#FFFFFF</color>
+    <color name="painel">#F3F7F6</color>
+    <color name="caixa">#FFFFFF</color>
+    <color name="trilho">#E3EBE9</color>
+    <color name="borda">#CBD8D5</color>
+    <color name="texto">#1B2B29</color>
     <color name="suave">#566865</color>
-    <color name="linha">#D5DFDD</color>
-    <color name="vermelho">#B3261E</color>
-    <color name="ambar">#8A5208</color>
-    <color name="ambar_claro">#FFF1DB</color>
+    <color name="apagado">#687B77</color>
+    <color name="verde">#2F7A72</color>
+    <color name="verde_claro">#DCEDEA</color>
+    <color name="no_verde">#FFFFFF</color>
+    <color name="sol">#955600</color>
+    <color name="sol_claro">#FFF1D6</color>
+    <color name="coral">#BE261B</color>
+    <color name="coral_claro">#FCE6E3</color>
 
     <style name="Tema" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:colorPrimary">@color/verde</item>
-        <item name="android:colorPrimaryDark">@color/mata</item>
+        <item name="android:colorPrimary">@color/painel</item>
+        <item name="android:colorPrimaryDark">@color/fundo</item>
         <item name="android:colorAccent">@color/verde</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" xmlns:tools="http://schemas.android.com/tools" tools:targetApi="27">true</item>
         <item name="android:windowBackground">@color/fundo</item>
-        <item name="android:statusBarColor">@color/mata</item>
-        <item name="android:textColorPrimary">@color/tinta</item>
+        <item name="android:statusBarColor">@color/fundo</item>
+        <item name="android:navigationBarColor">@color/fundo</item>
+        <item name="android:colorBackgroundFloating">@color/fundo</item>
+        <item name="android:textColorPrimary">@color/texto</item>
         <item name="android:textColorSecondary">@color/suave</item>
         <item name="android:forceDarkAllowed" tools:targetApi="29" xmlns:tools="http://schemas.android.com/tools">false</item>
     </style>
@@ -33,7 +41,7 @@
     </style>
     <style name="Campo" parent="android:Widget.Material.Light.EditText">
         <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">50dp</item>
+        <item name="android:layout_height">54dp</item>
         <item name="android:background">@drawable/campo</item>
         <item name="android:paddingStart">14dp</item>
         <item name="android:paddingEnd">14dp</item>
@@ -43,13 +51,13 @@
     <style name="Titulo">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:textColor">@color/tinta</item>
+        <item name="android:textColor">@color/texto</item>
         <item name="android:textSize">18sp</item>
         <item name="android:textStyle">bold</item>
     </style>
     <style name="Botao" parent="android:Widget.Material.Light.Button.Borderless">
         <item name="android:background">@drawable/botao</item>
-        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textColor">@color/no_verde</item>
         <item name="android:textSize">17sp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textAllCaps">false</item>
@@ -59,7 +67,34 @@
         <item name="android:layout_width">52dp</item>
         <item name="android:layout_height">52dp</item>
         <item name="android:layout_marginStart">8dp</item>
-        <item name="android:background">@drawable/modo</item>
+        <item name="android:background">@drawable/icone_fundo</item>
         <item name="android:scaleType">center</item>
+    </style>
+    <style name="Quadro">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:background">@drawable/cartao</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">8dp</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">8dp</item>
+    </style>
+    <style name="Numero">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/texto</item>
+        <item name="android:textSize">24sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+    </style>
+    <style name="Legenda">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/suave</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:maxLines">1</item>
     </style>
 </resources>

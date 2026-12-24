@@ -1,10 +1,14 @@
 package io.github.kvsl11.autofichaope;
 
+import android.animation.ObjectAnimator;
+import android.animation.PropertyValuesHolder;
+import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
@@ -30,10 +34,11 @@ import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
-import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -47,6 +52,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
 import java.util.Date;
 import java.util.Locale;
 
@@ -61,10 +67,11 @@ public class Tela extends Activity implements Vigia.Ouvinte {
     private String robo;
 
     private EditText usuario, senha, fazenda, zona, talhao;
-    private CheckBox lembrar;
+    private CompoundButton lembrar;
     private RadioGroup modo;
     private View valores, preenchimento;
-    private TextView faixa, estadoTexto, numeros, registro;
+    private TextView faixa, estadoTexto, registro;
+    private ObjectAnimator pulso;
     private Button iniciar, pausar;
 
     private String estado = "ocioso", ultimoErro = "", ultimoAviso = "";
@@ -73,6 +80,11 @@ public class Tela extends Activity implements Vigia.Ouvinte {
     private int fichas, linhas;
     private long comeco;
     private final SpannableStringBuilder texto = new SpannableStringBuilder();
+    private final Handler escrita = new Handler(Looper.getMainLooper());
+    private final ArrayDeque<Object[]> fila = new ArrayDeque<>(); // {hora, mensagem, cor}
+    private String digitando = "";
+    private int corDigitando;
+    private boolean escrevendo;
 
     @Override
     protected void onCreate(Bundle salvo) {
@@ -89,7 +101,6 @@ public class Tela extends Activity implements Vigia.Ouvinte {
         preenchimento = findViewById(R.id.preenchimento);
         faixa = findViewById(R.id.faixa);
         estadoTexto = findViewById(R.id.estado);
-        numeros = findViewById(R.id.numeros);
         registro = findViewById(R.id.registro);
         iniciar = findViewById(R.id.iniciar);
         pausar = findViewById(R.id.pausar);
@@ -131,6 +142,13 @@ public class Tela extends Activity implements Vigia.Ouvinte {
                     : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         });
         findViewById(R.id.parar).setOnClickListener(v -> encerrar("Execução encerrada."));
+        pulso = ObjectAnimator.ofPropertyValuesHolder(findViewById(R.id.sinal),
+                PropertyValuesHolder.ofFloat(View.ALPHA, 1f, .35f),
+                PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, .7f),
+                PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, .7f));
+        pulso.setDuration(700);
+        pulso.setRepeatCount(ValueAnimator.INFINITE);
+        pulso.setRepeatMode(ValueAnimator.REVERSE);
         vigia = new Vigia(this);
     }
 
@@ -138,6 +156,8 @@ public class Tela extends Activity implements Vigia.Ouvinte {
     protected void onDestroy() {
         vigia.encerrar();
         relogio.removeCallbacksAndMessages(null);
+        escrita.removeCallbacksAndMessages(null);
+        pulso.cancel();
         fecharPortal();
         super.onDestroy();
     }
@@ -206,6 +226,8 @@ public class Tela extends Activity implements Vigia.Ouvinte {
         fichas = linhas = 0;
         comeco = SystemClock.elapsedRealtime();
         texto.clear();
+        fila.clear();
+        digitando = "";
         mudarEstado("abrindo");
         registrar("info", "Acessando o portal...");
         abrirPortal();
@@ -380,12 +402,16 @@ public class Tela extends Activity implements Vigia.Ouvinte {
 
         switch (novo) {
             case "abrindo": estadoTexto.setText("Abrindo o portal"); break;
-            case "executando": estadoTexto.setText("Executando"); break;
+            case "executando": estadoTexto.setText("Preenchendo as fichas"); break;
             case "pausado": estadoTexto.setText("Você está no controle"); break;
-            case "aguardando": estadoTexto.setText("Aguardando você"); break;
+            case "aguardando": estadoTexto.setText("Sua vez"); break;
             default:
         }
-        estadoTexto.setTextColor(getColor(novo.equals("executando") ? R.color.verde : R.color.ambar));
+        int cor = getColor(novo.equals("executando") ? R.color.verde : R.color.sol);
+        estadoTexto.setTextColor(cor);
+        ((ImageView) findViewById(R.id.sinal)).setImageTintList(ColorStateList.valueOf(cor));
+        if (parado) pulso.cancel();
+        else if (!pulso.isStarted()) pulso.start();
         pausar.setText(ajustavel ? "Continuar" : "Assumir controle");
         pausar.setEnabled(!novo.equals("abrindo"));
         pausar.setAlpha(novo.equals("abrindo") ? .5f : 1f);
@@ -424,6 +450,7 @@ public class Tela extends Activity implements Vigia.Ouvinte {
         findViewById(R.id.topo).setVisibility(parado ? View.VISIBLE : View.GONE);
         findViewById(R.id.resumo).setVisibility(cheia ? View.GONE : View.VISIBLE);
         findViewById(R.id.rolagem).setVisibility(robo && !cheia ? View.VISIBLE : View.GONE);
+        findViewById(R.id.barra).setVisibility(robo ? View.VISIBLE : View.GONE);
         findViewById(R.id.linha_cheia).setVisibility(cheia ? View.VISIBLE : View.GONE);
         findViewById(R.id.girar).setVisibility(cheia ? View.VISIBLE : View.GONE);
         ImageButton expandir = findViewById(R.id.expandir);
@@ -454,25 +481,80 @@ public class Tela extends Activity implements Vigia.Ouvinte {
 
     private void mostrarNumeros() {
         long s = (SystemClock.elapsedRealtime() - comeco) / 1000;
-        numeros.setText(String.format(Locale.ROOT, "Fichas salvas: %d    Linhas: %d    %02d:%02d:%02d",
-                fichas, linhas, s / 3600, s / 60 % 60, s % 60));
+        mostrarNumero(R.id.num_fichas, String.valueOf(fichas), true);
+        mostrarNumero(R.id.num_linhas, String.valueOf(linhas), true);
+        mostrarNumero(R.id.num_tempo, s < 3600 ? String.format(Locale.ROOT, "%02d:%02d", s / 60, s % 60)
+                : String.format(Locale.ROOT, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60), false);
         ((TextView) findViewById(R.id.linha_cheia)).setText(
                 estadoTexto.getText() + "    Fichas salvas: " + fichas + "    Linhas: " + linhas);
     }
 
+    /** Troca o número; se ele subiu, dá um pequeno salto e acende. */
+    private void mostrarNumero(int id, String valor, boolean animar) {
+        TextView t = findViewById(id);
+        String antes = t.getText().toString();
+        if (antes.equals(valor)) return;
+        t.setText(valor);
+        if (!animar || antes.isEmpty() || valor.equals("0")) return;
+        t.setTextColor(getColor(R.color.verde));
+        t.setPivotX(0);
+        t.setScaleX(1.25f);
+        t.setScaleY(1.25f);
+        t.animate().scaleX(1f).scaleY(1f).setDuration(350)
+                .withEndAction(() -> t.setTextColor(getColor(R.color.texto)));
+    }
+
+    /** Põe na fila; escrever() mostra aos poucos, como se fosse digitado. */
     private void registrar(String nivel, String mensagem) {
-        int cor = getColor(nivel.equals("ok") ? R.color.verde : nivel.equals("erro") ? R.color.vermelho
-                : nivel.equals("aviso") ? R.color.ambar : R.color.suave);
+        int cor = getColor(nivel.equals("ok") ? R.color.verde : nivel.equals("erro") ? R.color.coral
+                : nivel.equals("aviso") ? R.color.sol : R.color.suave);
         if (nivel.equals("erro")) ultimoErro = mensagem;
         if (nivel.equals("aviso")) ultimoAviso = mensagem;
-        int inicio = texto.length();
-        texto.append(new SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new Date()))
-                .append("  ").append(mensagem).append("\n");
-        texto.setSpan(new ForegroundColorSpan(cor), inicio, texto.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        if (texto.length() > 40000) texto.delete(0, texto.length() - 30000);
-        registro.setText(texto);
+        String marca = nivel.equals("ok") ? "✓ " : nivel.equals("erro") ? "× " : nivel.equals("aviso") ? "! " : "› ";
+        String hora = new SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new Date());
+        fila.add(new Object[]{hora, marca + mensagem + "\n", cor});
+        if (!escrevendo) {
+            escrevendo = true;
+            escrita.post(this::escrever);
+        }
+    }
+
+    private void escrever() {
+        if (digitando.isEmpty()) {
+            Object[] proxima = fila.poll();
+            if (proxima == null) {
+                escrevendo = false;
+                return;
+            }
+            acrescentar(proxima[0] + "  ", getColor(R.color.apagado));
+            digitando = (String) proxima[1];
+            corDigitando = (int) proxima[2];
+        }
+        // Com mensagens na fila, escreve mais rápido para nunca ficar para trás.
+        int quantos = fila.size() > 3 ? digitando.length() : Math.min(digitando.length(), 2 + 4 * fila.size());
+        acrescentar(digitando.substring(0, quantos), corDigitando);
+        digitando = digitando.substring(quantos);
+        if (texto.length() > 12000) texto.delete(0, texto.length() - 9000);
+
+        boolean continua = !digitando.isEmpty() || !fila.isEmpty();
+        SpannableStringBuilder visivel = new SpannableStringBuilder(texto);
+        if (continua) {
+            visivel.append("▌");
+            visivel.setSpan(new ForegroundColorSpan(getColor(R.color.verde)), visivel.length() - 1, visivel.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            escrita.postDelayed(this::escrever, 30);
+        } else {
+            escrevendo = false;
+        }
+        registro.setText(visivel);
         ScrollView rolagem = findViewById(R.id.rolagem);
         rolagem.post(() -> rolagem.scrollTo(0, registro.getHeight()));
+    }
+
+    private void acrescentar(String trecho, int cor) {
+        int inicio = texto.length();
+        texto.append(trecho);
+        texto.setSpan(new ForegroundColorSpan(cor), inicio, texto.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
     private void avisar(String mensagem) {
@@ -498,7 +580,7 @@ public class Tela extends Activity implements Vigia.Ouvinte {
         iniciar.setAlpha(ativo ? 1f : .5f);
         if (bloqueado) {
             encerrar("Sistema bloqueado: " + mensagem);
-            mostrarFaixa("Sistema bloqueado: " + mensagem, R.color.ambar_claro, R.color.ambar, null);
+            mostrarFaixa("Sistema bloqueado: " + mensagem, R.color.sol_claro, R.color.sol, null);
         } else {
             faixa.setVisibility(View.GONE);
         }
@@ -507,7 +589,7 @@ public class Tela extends Activity implements Vigia.Ouvinte {
     @Override
     public void aoSairVersao(String versao) {
         if (bloqueado) return;
-        mostrarFaixa("Versão " + versao + " disponível. Toque para baixar.", R.color.folha, R.color.verde_escuro,
+        mostrarFaixa("Versão " + versao + " disponível. Toque para baixar.", R.color.verde_claro, R.color.verde,
                 v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Vigia.URL_APK))));
     }
 
