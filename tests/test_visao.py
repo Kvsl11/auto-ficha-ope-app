@@ -129,13 +129,14 @@ def test_janela_do_app_em_segundo_plano(monkeypatch, tmp_path):
     app._iniciar()
     ate(lambda: robo.estado == automacao.AGUARDANDO and app.ampliado, 40, app.update)
     ate(lambda: app.palco._quadro, 10, app.update)
-    x, y = robo._driver.execute_script(
+    na_pagina = robo._driver.execute_script(
         "const r = document.getElementById('filtrar').getBoundingClientRect();"
         "return [r.left + r.width / 2, r.top + r.height / 2]"
     )
-    x, y = map(round, app.palco._para_tela(x, y))
 
     def mexer():
+        # A janela ainda pode estar crescendo: o lugar na tela muda com ela.
+        x, y = map(round, app.palco._para_tela(*na_pagina))
         app.palco.event_generate("<Motion>", x=x, y=y)
         app.update()
 
@@ -144,6 +145,7 @@ def test_janela_do_app_em_segundo_plano(monkeypatch, tmp_path):
     for css, esperado in (("text", "xterm"), ("pointer", "hand2"), ("", "arrow")):
         robo._driver.execute_script(estilo, css)
         ate(lambda: app.palco.cget("cursor") == esperado, 10, mexer)
+    x, y = map(round, app.palco._para_tela(*na_pagina))
     app.palco.event_generate("<ButtonPress-1>", x=x, y=y)
     app.palco.event_generate("<ButtonRelease-1>", x=x, y=y)
     linhas = "return document.querySelectorAll('#maintable tr').length"

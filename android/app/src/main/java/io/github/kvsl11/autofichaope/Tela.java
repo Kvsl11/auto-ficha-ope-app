@@ -565,6 +565,7 @@ public class Tela extends Activity implements Vigia.Ouvinte {
         registroTodo.setVisibility(mostrar ? View.VISIBLE : View.GONE);
         findViewById(R.id.rolagem_cartoes).setVisibility(mostrar ? View.GONE : View.VISIBLE);
         ((TextView) findViewById(R.id.detalhes)).setText(mostrar ? "Fichas" : "Detalhes");
+        if (mostrar) registroTodo.post(() -> registroTodo.scrollTo(0, registro.getHeight()));
     }
 
     private void telaCheia(boolean ligar) {

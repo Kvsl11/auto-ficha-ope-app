@@ -30,9 +30,10 @@ const paradas = (q.get("paradas") || "").split(",").map(Number), porPagina = +(q
 let mudou = true, ids = Array.from({length: fichas}, (_, i) => i + 1), dadosFicha = {}, atual, quais = [], pag = 1;
 function lista(mostrar){ r.innerHTML = menu + `<div class="router-animation-container"></div>` + (mostrar ? `<button id="filtrar" onclick="filtrado=true;lista(1)">Filtrar</button><table id="maintable"><tbody></tbody></table><ul class="pagination"></ul>` : "");
  if(mostrar && filtrado) setTimeout(()=>{ pag = 1; linhasLista(); }, 600); }
+const nomes = id => ({4: 2100 + id * 7 + " - " + ["TRATOR", "COLHEDORA", "CAMINHÃO PIPA", "PULVERIZADOR"][id % 4], 6: "23/12/2026"});
 function linhasLista(){ const total = Math.max(1, Math.ceil(ids.length / porPagina));
  document.querySelector("#maintable tbody").innerHTML = ids.slice((pag-1)*porPagina, pag*porPagina).map(id =>
-  `<tr>${Array.from({length: 11}, (_, c) => `<td>${c == 0 ? (q.get("iguais") ? "igual" : "ficha " + id) : "x"}${carimbo == c + 1 ? quais.length : ""}</td>`).join("")}<td><button ${travadas.includes(id) ? "disabled" : ""} onclick="abrir(${id})">Alterar</button></td><td><button>Detalhes</button></td></tr>`).join("");
+  `<tr>${Array.from({length: 11}, (_, c) => `<td>${c == 0 ? (q.get("iguais") ? "igual" : "ficha " + id) : !q.get("iguais") && nomes(id)[c] || "x"}${carimbo == c + 1 ? quais.length : ""}</td>`).join("")}<td><button ${travadas.includes(id) ? "disabled" : ""} onclick="abrir(${id})">Alterar</button></td><td><button>Detalhes</button></td></tr>`).join("");
  document.querySelector(".pagination").innerHTML = `<li class="${pag==1?"disabled":""}"><a onclick="mudarPagina(-1)">‹</a></li><li class="active"><a>${pag}</a></li><li class="${pag==total?"disabled":""}"><a onclick="mudarPagina(1)">›</a></li>`; }
 function mudarPagina(n){ const total = Math.ceil(ids.length / porPagina); if(pag+n>=1 && pag+n<=total){ pag += n; setTimeout(linhasLista, 300); } }
 function abrir(id){ atual = id; linhas = dadosFicha[id] || (cheias.includes(id) ? [[1,2,3],[1,2,3]] : novas()); mudou = !cheias.includes(id); sel = new Set(); pagina2 = false; ficha(); }

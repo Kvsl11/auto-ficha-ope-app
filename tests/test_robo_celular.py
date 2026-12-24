@@ -69,6 +69,7 @@ def test_zeradas(navegador):
     assert [v for t, v in eventos if t == "contadores"][-1][0] == 2
     cartoes = [v for t, v in eventos if t == "ficha"]
     assert [c[0] for c in cartoes] == ["abrir", "valores", "salva"] * 2
+    assert cartoes[0][1:] == ["2107 - COLHEDORA", "23/12/2026"]
     assert cartoes[1] == ["valores", ["Fazenda 7", "Zona 8", "Talhão 9"]] and cartoes[2][1] == 1
     navegador.execute_script("roboAutoFicha.parar()")
     ate(navegador, "ocioso", 5)

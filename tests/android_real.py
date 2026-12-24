@@ -1,7 +1,7 @@
 """Usa o app Android em um celular emulado, tocando na tela como uma pessoa.
 
 Uso: python3 tests/android_real.py CAMINHO_DO_APK
-O APK precisa ter sido gerado com -Pportal=http://10.0.2.2:8123/portal_falso.html?fichas=8
+O APK precisa ter sido gerado com -Pportal=http://10.0.2.2:8123/portal_falso.html?fichas=30
 """
 
 import re
@@ -98,8 +98,9 @@ def main():
     time.sleep(2)
     tocar("pausar")  # nessa hora o botão é Continuar
     tocar("expandir")
-    esperar("ficha_atual", "Ficha ")  # os dados da ficha, sem o portal
+    time.sleep(6)
     foto("7-executando")
+    esperar("ficha_atual", "Ficha ")  # os dados da ficha, sem o portal
     tocar("detalhes")
     esperar("registro", "Abrindo a ficha")
     foto("7b-registro")
@@ -107,7 +108,7 @@ def main():
     esperar("nome")
     foto("7c-fichas")
     tocar("expandir")
-    esperar("linha_cheia", "Sua vez    Fichas salvas: 8    Linhas: 8", 90)
+    esperar("linha_cheia", "Sua vez    Fichas salvas: 30    Linhas: 30", 240)
     tocar("expandir")
     esperar("instrucao", "Nenhuma ficha pendente")
     foto("8-terminado")
@@ -119,7 +120,7 @@ def main():
     abrir()
     esperar("usuario", "user")
     assert len(esperar("senha").get("text")) == len("certa")
-    print("OK: preencheu 8 fichas e lembrou o acesso")
+    print("OK: preencheu 30 fichas e lembrou o acesso")
 
 
 if __name__ == "__main__":
