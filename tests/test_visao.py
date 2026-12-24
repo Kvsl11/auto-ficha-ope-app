@@ -188,7 +188,15 @@ def test_janela_do_app_em_segundo_plano(monkeypatch, tmp_path):
         meio = b.winfo_x() + b.winfo_width() / 2
         return 0 <= sobra <= 12 and abs(meio - b.winfo_screenwidth() / 2) <= 2
 
-    ate(no_lugar, 5, app.update)
+    # Outro teste pode pôr o Chrome dele na frente, e aí a barra se esconde.
+    na_frente_mesmo = app.visao.na_frente()
+    monkeypatch.setattr(app.visao, "na_frente", lambda: True)
+    try:
+        ate(no_lugar, 5, app.update)
+    except AssertionError:
+        b = app.flutuante
+        raise AssertionError((b.geometry(), b.winfo_screenwidth(), b.winfo_screenheight(),
+                              app.visao.tela(), na_frente_mesmo)) from None
     for na_frente in (False, True):  # foi a outro programa e voltou
         monkeypatch.setattr(app.visao, "na_frente", lambda: na_frente)
         ate(lambda: (app.flutuante.winfo_y() < 10000) == na_frente, 5, app.update)

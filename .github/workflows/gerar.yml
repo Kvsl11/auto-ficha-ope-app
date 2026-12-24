@@ -38,7 +38,7 @@ jobs:
         run: python -m pytest -v -n auto
 
       - name: Barra flutuante em várias telas (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && !cancelled()  # mesmo que um teste falhe
         run: python tests/barra_real.py
 
       - name: Teste real de instalação e atualização
