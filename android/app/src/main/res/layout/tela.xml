@@ -25,7 +25,13 @@
                 <TextView style="@style/Rotulo" android:text="Usuário" android:labelFor="@+id/usuario"/>
                 <EditText android:id="@id/usuario" style="@style/Campo" android:inputType="textNoSuggestions" android:autofillHints="username" android:imeOptions="actionNext"/>
                 <TextView style="@style/Rotulo" android:text="Senha" android:labelFor="@+id/senha"/>
-                <EditText android:id="@id/senha" style="@style/Campo" android:inputType="textPassword" android:autofillHints="password"/>
+                <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+                    <EditText android:id="@id/senha" style="@style/Campo" android:inputType="textPassword" android:autofillHints="password"
+                        android:paddingEnd="54dp"/>
+                    <ImageButton android:id="@+id/ver_senha" android:layout_width="50dp" android:layout_height="54dp" android:layout_gravity="end"
+                        android:background="?android:attr/selectableItemBackgroundBorderless" android:src="@drawable/olho_cortado"
+                        android:contentDescription="Mostrar a senha"/>
+                </FrameLayout>
                 <Switch android:id="@+id/lembrar" android:layout_width="match_parent" android:layout_height="48dp"
                     android:layout_marginTop="6dp" android:text="Lembrar neste celular" android:textColor="@color/texto" android:textSize="16sp"/>
             </LinearLayout>

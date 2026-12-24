@@ -77,6 +77,11 @@ def main():
     foto("1-inicio")
     digitar("usuario", "user")
     digitar("senha", "certa")
+    tocar("ver_senha")
+    esperar("senha", "certa")  # o olhinho mostra
+    foto("1b-senha-a-vista")
+    tocar("ver_senha")
+    assert "certa" not in esperar("senha").get("text")  # e esconde
     tocar("lembrar")
     for campo, valor in (("fazenda", "7"), ("zona", "8"), ("talhao", "9")):
         digitar(campo, valor)

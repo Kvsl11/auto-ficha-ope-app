@@ -139,6 +139,14 @@ def test_janela_do_app_em_segundo_plano(monkeypatch, tmp_path):
     for campo, valor in zip(app.campos_valor, "789"):
         campo.insert(0, valor)
 
+    senha = app.campo_senha
+    app.update()
+    assert senha._entry.cget("show") == "•"
+    for escondida in ("", "•"):  # o olhinho mostra e esconde
+        senha.olho.invoke()
+        assert senha._entry.cget("show") == escondida
+    assert senha._entry.winfo_x() + senha._entry.winfo_width() <= senha.olho.winfo_x()
+
     app._iniciar()
     ate(lambda: robo.estado == automacao.AGUARDANDO and app.ampliado, 40, app.update)
     ate(lambda: app.palco._quadro, 10, app.update)
@@ -164,12 +172,15 @@ def test_janela_do_app_em_segundo_plano(monkeypatch, tmp_path):
     linhas = "return document.querySelectorAll('#maintable tr').length"
     ate(lambda: robo._driver.execute_script(linhas) == 6, 10, app.update)
 
+    desenhos, desenhar = [], robo._mouse
+    monkeypatch.setattr(robo, "_mouse", lambda *a, **k: desenhos.append(desenhar(*a, **k)))
     app._continuar()
     ate(lambda: not app.ampliado and app.andamento.winfo_manager(), 10, app.update)
     assert not app.palco.winfo_manager()  # em segundo plano, nada do Chrome
     app._alternar_chrome()
     ate(lambda: app.flutuante and app.state() == "withdrawn", 15, app.update)
     assert app.visao.processo
+    ate(lambda: True in desenhos, 30, app.update)  # o cursor do robô
 
     def no_lugar():  # no centro da parte de baixo da tela
         b = app.flutuante

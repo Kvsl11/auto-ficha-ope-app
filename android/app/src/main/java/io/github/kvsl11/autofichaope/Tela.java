@@ -20,6 +20,7 @@ import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.util.Log;
+import android.text.method.PasswordTransformationMethod;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -115,6 +116,16 @@ public class Tela extends Activity implements Vigia.Ouvinte {
         iniciar = findViewById(R.id.iniciar);
         pausar = findViewById(R.id.pausar);
         ((TextView) findViewById(R.id.versao)).setText("Versão " + BuildConfig.VERSION_NAME);
+
+        ImageButton olho = findViewById(R.id.ver_senha);
+        olho.setOnClickListener(v -> {
+            boolean mostrar = senha.getTransformationMethod() != null;
+            int cursor = senha.getSelectionEnd();
+            senha.setTransformationMethod(mostrar ? null : PasswordTransformationMethod.getInstance());
+            senha.setSelection(cursor);
+            olho.setImageResource(mostrar ? R.drawable.olho : R.drawable.olho_cortado);
+            olho.setContentDescription(mostrar ? "Esconder a senha" : "Mostrar a senha");
+        });
 
         credenciais = new Credenciais(this);
         String[] salvas = credenciais.carregar();

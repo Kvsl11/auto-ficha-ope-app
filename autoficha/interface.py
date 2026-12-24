@@ -12,6 +12,7 @@ from datetime import datetime
 from tkinter import messagebox
 
 import customtkinter as ctk
+from PIL import Image, ImageDraw
 
 from . import VERSAO, atualizador, automacao, config, credenciais, preferencias, rede
 from .cartoes import CERTA, CORRIGIDA, FALHOU, Fichas
@@ -67,6 +68,55 @@ def misturar(cor, fundo, quanto):
     """Cor entre as duas: o tkinter não tem transparência."""
     pares = zip(bytes.fromhex(cor[1:]), bytes.fromhex(fundo[1:]))
     return "#" + "".join(f"{round(a + (b - a) * quanto):02x}" for a, b in pares)
+
+
+def _olho(cortado):
+    """Olho aberto, ou com um risco: desenhado grande e reduzido, para ficar liso."""
+    n = 8  # quantas vezes maior que os 20 pontos finais
+    imagem = Image.new("RGBA", (20 * n, 20 * n))
+    desenho, traco = ImageDraw.Draw(imagem), round(1.7 * n)
+
+    def curva(sentido):
+        return [
+            (n * (1.5 + 17 * i / 60), n * (10 + sentido * 6 * math.sin(math.pi * i / 60) ** 0.9))
+            for i in range(61)
+        ]
+
+    desenho.line(curva(-1) + curva(1)[::-1] + curva(-1)[:2], fill=SUAVE, width=traco, joint="curve")
+    desenho.ellipse([7.2 * n, 7.2 * n, 12.8 * n, 12.8 * n], outline=SUAVE, width=traco)
+    if cortado:
+        risco = [(3.4 * n, 16.6 * n), (16.6 * n, 3.4 * n)]
+        # O vão transparente separa o risco do olho.
+        desenho.line([(x + 1.5 * n, y + 1.5 * n) for x, y in risco], fill=(0, 0, 0, 0), width=traco)
+        desenho.line(risco, fill=SUAVE, width=traco)
+        for x, y in risco:
+            r = traco / 2
+            desenho.ellipse([x - r, y - r, x + r, y + r], fill=SUAVE)
+    return ctk.CTkImage(imagem, size=(20, 20))
+
+
+class CampoSenha(ctk.CTkEntry):
+    """Campo com o olhinho: aberto mostra a senha, com um risco a esconde."""
+
+    def __init__(self, pai, **opcoes):
+        super().__init__(pai, show="•", **opcoes)
+        self.a_vista = False
+        self._olhos = {False: _olho(True), True: _olho(False)}
+        self.olho = ctk.CTkButton(
+            self, text="", image=self._olhos[False], width=32, height=30, corner_radius=8,
+            fg_color=opcoes["fg_color"], hover_color=BORDA, command=self.alternar, cursor="hand2",
+        )
+        self.olho.place(relx=1, x=-5, rely=0.5, anchor="e")
+
+    def _create_grid(self):
+        super()._create_grid()  # refeito também quando a escala da tela muda
+        margem = self._apply_widget_scaling(self._corner_radius)
+        self._entry.grid_configure(padx=(margem, self._apply_widget_scaling(44)))
+
+    def alternar(self):
+        self.a_vista = not self.a_vista
+        self.configure(show="" if self.a_vista else "•")
+        self.olho.configure(image=self._olhos[self.a_vista])
 
 
 class Janela(ctk.CTk):
@@ -166,11 +216,11 @@ class Janela(ctk.CTk):
         pontos = -round(tamanho * self._get_window_scaling())
         return (fonte.cget("family"), pontos, "bold" if negrito else "normal")
 
-    def _campo(self, pai, rotulo, **opcoes):
+    def _campo(self, pai, rotulo, tipo=ctk.CTkEntry, **opcoes):
         ctk.CTkLabel(
             pai, text=rotulo, text_color=SUAVE, font=self._fonte(12), height=22
         ).pack(anchor="w")
-        campo = ctk.CTkEntry(
+        campo = tipo(
             pai,
             height=40,
             corner_radius=10,
@@ -250,19 +300,12 @@ class Janela(ctk.CTk):
         corpo.pack(fill="both", expand=True)
         self._titulo(corpo, "Acesso ao portal", 14)
         self.campo_usuario = self._campo(corpo, "Usuário", width=340)
-        self.campo_senha = self._campo(corpo, "Senha", show="•")
+        self.campo_senha = self._campo(corpo, "Senha", CampoSenha)
         opcoes = ctk.CTkFrame(corpo, fg_color="transparent")
         opcoes.pack(fill="x", pady=(10, 0))
         self.var_salvar = tk.BooleanVar(self)
-        self.var_mostrar = tk.BooleanVar(self)
         self.caixa_salvar = self._chave(opcoes, "Lembrar acesso", self.var_salvar)
         self.caixa_salvar.pack(side="left")
-        self._chave(
-            opcoes,
-            "Mostrar senha",
-            self.var_mostrar,
-            lambda: self.campo_senha.configure(show="" if self.var_mostrar.get() else "•"),
-        ).pack(side="right")
 
         self._titulo(corpo, "Como preencher", 18)
         self.modo = ctk.CTkSegmentedButton(
