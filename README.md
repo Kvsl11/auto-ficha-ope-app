@@ -38,6 +38,13 @@ interrompida: a versão nova entra em uso quando o app é reaberto.
 O repositório precisa ser **público**. Em um repositório privado, as máquinas não
 conseguem baixar as atualizações.
 
+## Segundo plano
+
+Com "Trabalhar em segundo plano" ligado (o padrão), a janela do Chrome fica fora da área
+visível e o app mostra a página ao vivo (`autoficha/visao.py` e `autoficha/palco.py`). Na
+hora dos filtros a página se amplia e recebe o mouse e o teclado. "Ver o Chrome" traz a
+janela de volta a qualquer momento.
+
 ## Android
 
 O app fica em `android/` e usa o mesmo número de versão. Ele abre o portal dentro dele e

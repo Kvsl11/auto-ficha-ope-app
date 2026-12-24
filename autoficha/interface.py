@@ -13,7 +13,8 @@ from tkinter import messagebox
 
 import customtkinter as ctk
 
-from . import VERSAO, atualizador, automacao, config, credenciais, rede
+from . import VERSAO, atualizador, automacao, config, credenciais, preferencias, rede
+from .palco import Etapas, Palco
 
 log = logging.getLogger(__name__)
 
@@ -52,7 +53,7 @@ ESTADOS = {
 DETALHES = {
     automacao.OCIOSO: "Preencha os dados ao lado e clique em Iniciar.",
     automacao.ABRINDO: "Entrando com o seu acesso.",
-    automacao.EXECUTANDO: "Você pode pausar a qualquer momento com a tecla Esc.",
+    automacao.EXECUTANDO: "Para pausar, tecle Esc.",
     automacao.PAUSADO: "Mude os valores se quiser e clique em Continuar.",
     automacao.PARANDO: "Fechando o Chrome.",
 }
@@ -87,6 +88,12 @@ class Janela(ctk.CTk):
         self.aviso = ""
         self.fila_log = deque()
         self.digitando = None
+        self.visao = None  # o Chrome ao vivo, enquanto o robô trabalha
+        self.ampliado = False
+        self.tamanho_antes = None
+        self.flutuante = None
+        self.lugar_flutuante = None  # onde o usuário arrastou
+        self.registros = []  # caixas onde o log é escrito
 
         self._montar()
         self._preencher_credenciais()
@@ -150,6 +157,12 @@ class Janela(ctk.CTk):
         familia = "Segoe UI" if config.WINDOWS else "Roboto"
         return ctk.CTkFont(familia, tamanho, "bold" if negrito else "normal")
 
+    def _fonte_tk(self, tamanho, negrito=False):
+        """Para o que é desenhado em Canvas, que não segue a escala do Windows."""
+        fonte = self._fonte(tamanho, negrito)
+        pontos = -round(tamanho * self._get_window_scaling())
+        return (fonte.cget("family"), pontos, "bold" if negrito else "normal")
+
     def _campo(self, pai, rotulo, **opcoes):
         ctk.CTkLabel(
             pai, text=rotulo, text_color=SUAVE, font=self._fonte(12), height=22
@@ -187,7 +200,7 @@ class Janela(ctk.CTk):
         )
 
     def _montar_formulario(self):
-        lado = ctk.CTkFrame(self, fg_color=PAINEL, corner_radius=0)
+        self.lado = lado = ctk.CTkFrame(self, fg_color=PAINEL, corner_radius=0)
         lado.grid(row=1, column=0, sticky="ns")
         corpo = ctk.CTkFrame(lado, fg_color="transparent")
         corpo.pack(fill="both", expand=True, padx=24, pady=(18, 20))
@@ -229,6 +242,9 @@ class Janela(ctk.CTk):
             command=self.robo.parar,
         )
 
+        self._montar_andamento(corpo)
+        self.formulario = corpo = ctk.CTkFrame(corpo, fg_color="transparent")
+        corpo.pack(fill="both", expand=True)
         self._titulo(corpo, "Acesso ao portal", 14)
         self.campo_usuario = self._campo(corpo, "Usuário", width=340)
         self.campo_senha = self._campo(corpo, "Senha", show="•")
@@ -283,9 +299,36 @@ class Janela(ctk.CTk):
             celula = ctk.CTkFrame(grade, fg_color="transparent")
             celula.grid(row=0, column=coluna, sticky="ew", padx=(0 if coluna == 0 else 10, 0))
             self.campos_valor.append(self._campo(celula, nome, width=80))
-        self.var_tela_cheia = tk.BooleanVar(self, value=True)
-        self.caixa_tela = self._chave(corpo, "Abrir o Chrome em tela cheia", self.var_tela_cheia)
-        self.caixa_tela.pack(anchor="w", pady=(14, 0))
+
+        self.var_fundo = tk.BooleanVar(self, value=preferencias.carregar()["segundo_plano"])
+        self._chave(
+            corpo, "Trabalhar em segundo plano", self.var_fundo, self._mudar_fundo
+        ).pack(anchor="w", pady=(16, 0))
+        self.ajuda_fundo = ctk.CTkLabel(
+            corpo, text="", text_color=SUAVE, font=self._fonte(12), anchor="w", height=20
+        )
+        self.ajuda_fundo.pack(fill="x")
+        self._explicar_fundo()
+
+    def _montar_andamento(self, pai):
+        """Fica no lugar do formulário enquanto o robô trabalha."""
+        self.andamento = ctk.CTkFrame(pai, fg_color="transparent")
+        self.rotulo_ficha = ctk.CTkLabel(
+            self.andamento, text="", text_color=TEXTO, font=self._fonte(15, True),
+            width=340, height=24, anchor="w",
+        )
+        self.rotulo_ficha.pack(fill="x", pady=(18, 6))
+        self.etapas = Etapas(
+            self.andamento,
+            automacao.ETAPAS,
+            self._get_window_scaling(),
+            self._fonte_tk(14),
+            self._fonte_tk(14, True),
+            dict(fundo=PAINEL, trilho=BORDA, ativa=VERDE, texto=TEXTO, apagado=APAGADO),
+        )
+        self.etapas.pack(fill="x")
+        self.acoes = self._caixa_log(self.andamento, 13, CAIXA, 62)
+        self.acoes.pack(fill="both", expand=True, pady=(14, 0))
 
     def _titulo(self, pai, texto, acima):
         ctk.CTkLabel(
@@ -300,6 +343,15 @@ class Janela(ctk.CTk):
 
         topo = ctk.CTkFrame(area, fg_color="transparent")
         topo.grid(row=0, column=0, columnspan=3, sticky="ew")
+        botoes = ctk.CTkFrame(topo, fg_color="transparent", width=1, height=1)
+        botoes.pack(side="right", padx=(10, 0))
+        # Só existem com a tela ampliada, quando o painel da esquerda some.
+        self.botao_parar_topo = self._botao(botoes, "Parar", self.robo.parar, CORAL_CLARO, CORAL)
+        self.botao_continuar_topo = self._botao(
+            botoes, "Continuar", self._continuar, VERDE, "white"
+        )
+        self.botao_ampliar = self._botao(botoes, "Ampliar", self._alternar_ampliado)
+        self.botao_ver = self._botao(botoes, "Ver o Chrome", self._alternar_chrome)
         # O sinal pulsa enquanto o robô trabalha.
         lado = int(44 * self._get_window_scaling())
         self.sinal = tk.Canvas(
@@ -332,9 +384,11 @@ class Janela(ctk.CTk):
         self.barra.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(14, 14))
 
         self.valores = []
+        self.quadros_numeros = []
         for coluna, nome in enumerate(("Fichas salvas", "Linhas corrigidas", "Tempo")):
             quadro = ctk.CTkFrame(area, fg_color=PAINEL, corner_radius=14)
             quadro.grid(row=2, column=coluna, sticky="ew", padx=(0 if coluna == 0 else 12, 0))
+            self.quadros_numeros.append(quadro)
             valor = ctk.CTkLabel(
                 quadro, text="0", text_color=TEXTO, font=self._fonte(32, True), height=40, anchor="w"
             )
@@ -346,32 +400,172 @@ class Janela(ctk.CTk):
         self.numeros = (0, 0)
         self.brilho = [0, 0]
 
-        self.atividade = ctk.CTkTextbox(
-            area,
+        self.atividade = self._caixa_log(area, 14, PAINEL, 72)
+        self.atividade.grid(row=3, column=0, columnspan=3, sticky="nsew", pady=(14, 0))
+        self.palco = Palco(area, VERDE, PAINEL, BORDA, self._fonte_tk(13, True))
+        self._escrever_log("info", "Tudo pronto. O andamento aparece aqui.")
+        self._atualizar_numeros()
+
+    def _botao(self, pai, texto, comando, fundo=VERDE_CLARO, cor=VERDE_HOVER):
+        return ctk.CTkButton(
+            pai, text=texto, command=comando, width=112, height=40, corner_radius=10,
+            font=self._fonte(14, True), fg_color=fundo, text_color=cor,
+            hover_color=misturar(fundo, "#000000", 0.08),
+        )
+
+    def _caixa_log(self, pai, tamanho, fundo, tabulacao):
+        caixa = ctk.CTkTextbox(
+            pai,
             wrap="word",
             state="disabled",
-            fg_color=PAINEL,
+            fg_color=fundo,
             text_color=TEXTO,
             corner_radius=14,
-            border_spacing=14,
+            border_spacing=14 if fundo == PAINEL else 8,
             scrollbar_button_color=BORDA,
             scrollbar_button_hover_color=APAGADO,
-            font=self._fonte(14),
+            font=self._fonte(tamanho),
             spacing1=3,
             spacing3=3,
         )
         medida = self._get_window_scaling()
-        self.atividade.configure(tabs=(int(72 * medida), int(92 * medida)))
-        self.atividade.grid(row=3, column=0, columnspan=3, sticky="nsew", pady=(14, 0))
-        self.atividade.tag_config("hora", foreground=APAGADO)
+        recuo = int((tabulacao + 20) * medida)
+        caixa.configure(tabs=(int(tabulacao * medida), recuo))
+        caixa.tag_config("hora", foreground=APAGADO)
+        caixa.tag_config("linha", lmargin2=recuo)
         for nivel, (_marca, cor) in NIVEIS.items():
-            self.atividade.tag_config(nivel, foreground=cor)
+            caixa.tag_config(nivel, foreground=cor)
         # O cursor é sempre o último caractere; o texto entra antes dele.
-        self.atividade.configure(state="normal")
-        self.atividade.insert("end", "▌", "cursor")
-        self.atividade.configure(state="disabled")
-        self._escrever_log("info", "Tudo pronto. O andamento aparece aqui.")
-        self._atualizar_numeros()
+        caixa.configure(state="normal")
+        caixa.insert("end", "▌", "cursor")
+        caixa.configure(state="disabled")
+        self.registros.append(caixa)
+        return caixa
+
+    # ---- o Chrome ao vivo ----
+
+    def _mudar_fundo(self):
+        ligado = self.var_fundo.get()
+        preferencias.salvar(segundo_plano=ligado)
+        self._explicar_fundo()
+        if self.visao and self.visao.visivel == ligado:
+            self._alternar_chrome()
+
+    def _explicar_fundo(self):
+        self.ajuda_fundo.configure(
+            text="Ligado: você acompanha tudo por esta janela."
+            if self.var_fundo.get()
+            else "Desligado: o Chrome abre em tela cheia."
+        )
+
+    def _alternar_chrome(self):
+        """Mostra a janela do Chrome ou volta com ela para o segundo plano."""
+        visao = self.visao
+        if not visao:
+            return
+        visao.fazer(visao.mostrar, not visao.visivel)
+        visao.fazer(self.eventos.put, ("tela", None))
+
+    def _alternar_ampliado(self):
+        self._ampliar(not self.ampliado)
+
+    def _ampliar(self, ampliar):
+        """A página toma a janela toda, para dar espaço de colocar os filtros."""
+        ampliar = ampliar and self.visao is not None
+        if ampliar != self.ampliado:
+            self.ampliado = ampliar
+            if ampliar and self.state() == "normal":
+                self.tamanho_antes = self.geometry()
+                self._posicionar(1600, 1000)
+            elif not ampliar and self.tamanho_antes:
+                if self.state() == "normal":
+                    self.geometry(self.tamanho_antes)
+                self.tamanho_antes = None
+        self._arrumar()
+
+    def _arrumar(self):
+        """Mostra as partes da janela que fazem sentido agora."""
+        estado, vendo = self.robo.estado, self.visao is not None
+        trabalhando = estado in (automacao.ABRINDO, automacao.EXECUTANDO, automacao.PARANDO)
+        sua_vez = estado in (automacao.PAUSADO, automacao.AGUARDANDO)
+
+        if self.ampliado:
+            self.lado.grid_remove()
+        else:
+            self.lado.grid()
+        mostrar, esconder = self.formulario, self.andamento
+        if vendo and trabalhando:
+            mostrar, esconder = esconder, mostrar
+        if not mostrar.winfo_manager():
+            esconder.pack_forget()
+            mostrar.pack(fill="both", expand=True)
+
+        for parte in (self.barra, *self.quadros_numeros):
+            if self.ampliado:
+                parte.grid_remove()
+            else:
+                parte.grid()
+        if vendo:
+            self.atividade.grid_remove()
+            self.palco.grid(row=3, column=0, columnspan=3, sticky="nsew", pady=(14, 0))
+        else:
+            self.palco.grid_remove()
+            self.atividade.grid()
+        self.palco.liberar(vendo and sua_vez)
+
+        self.botao_ampliar.configure(text="Reduzir" if self.ampliado else "Ampliar")
+        for botao, usar in (
+            (self.botao_ver, vendo),
+            (self.botao_ampliar, vendo),
+            (self.botao_continuar_topo, self.ampliado and sua_vez),
+            (self.botao_parar_topo, self.ampliado and estado != automacao.PARANDO),
+        ):
+            botao.pack_forget()
+            if usar:
+                botao.pack(side="left", padx=(8, 0))
+        self._mostrar_flutuante(vendo and bool(self.visao.visivel))
+
+    def _mostrar_flutuante(self, mostrar):
+        """Com o Chrome em tela cheia, uma barra por cima dele traz os controles."""
+        if self.flutuante:
+            self.flutuante.destroy()
+            self.flutuante = None
+        if not mostrar:
+            return
+        estado = self.robo.estado
+        texto, cor = ESTADOS[estado]
+        self.flutuante = barra = tk.Toplevel(self, bg=BORDA)
+        barra.overrideredirect(True)
+        barra.attributes("-topmost", True)
+        corpo = ctk.CTkFrame(barra, fg_color=FUNDO, corner_radius=0)
+        corpo.pack(padx=1, pady=1)
+        rotulo = ctk.CTkLabel(
+            corpo, text=texto, text_color=cor, font=self._fonte(15, True), cursor="fleur"
+        )
+        rotulo.pack(side="left", padx=(18, 10), pady=12)
+        if estado in (automacao.PAUSADO, automacao.AGUARDANDO):
+            self._botao(corpo, "Continuar", self._continuar, VERDE, "white").pack(
+                side="left", padx=(8, 0)
+            )
+        elif estado == automacao.EXECUTANDO:
+            self._botao(corpo, "Pausar", self.robo.pausar, VERDE, "white").pack(
+                side="left", padx=(8, 0)
+            )
+        self._botao(corpo, "Segundo plano", self._alternar_chrome).pack(
+            side="left", padx=(8, 12)
+        )
+        barra.update_idletasks()
+        x, y = self.lugar_flutuante or (
+            (self.winfo_screenwidth() - barra.winfo_reqwidth()) // 2,
+            self.winfo_screenheight() - barra.winfo_reqheight() - 60,
+        )
+        barra.geometry(f"+{x}+{y}")
+
+        def arrastar(evento):
+            self.lugar_flutuante = (evento.x_root - 40, evento.y_root - 20)
+            barra.geometry("+{}+{}".format(*self.lugar_flutuante))
+
+        rotulo.bind("<B1-Motion>", arrastar)
 
     # ---- estado da tela ----
 
@@ -412,7 +606,7 @@ class Janela(ctk.CTk):
 
         ocioso = estado == automacao.OCIOSO
         ajustavel = estado in (automacao.OCIOSO, automacao.PAUSADO, automacao.AGUARDANDO)
-        for item in (self.campo_usuario, self.campo_senha, self.caixa_salvar, self.caixa_tela):
+        for item in (self.campo_usuario, self.campo_senha, self.caixa_salvar):
             item.configure(state="normal" if ocioso else "disabled")
         self.modo.configure(state="normal" if ajustavel else "disabled")
         self._ajustar_modo()
@@ -433,6 +627,17 @@ class Janela(ctk.CTk):
             self.botao_parar.pack_forget()
         else:
             self.botao_parar.pack(side="left", padx=(10, 0))
+
+        self.etapas.girando = estado == automacao.EXECUTANDO
+        if estado in (automacao.OCIOSO, automacao.ABRINDO, automacao.AGUARDANDO):
+            self.rotulo_ficha.configure(text="Entrando no portal")
+            self.etapas.ir_para(None)
+        # Na hora dos filtros, a página ocupa a janela.
+        self._ampliar(
+            estado == automacao.AGUARDANDO
+            and self.visao is not None
+            and not self.visao.visivel
+        )
 
         if estado == automacao.ABRINDO:
             self.inicio = time.monotonic()
@@ -471,26 +676,34 @@ class Janela(ctk.CTk):
         partes.append((resto[:quantos], nivel))
         self.digitando = [nivel, resto[quantos:]] if resto[quantos:] else None
 
-        caixa = self.atividade
-        no_fim = caixa.yview()[1] > 0.999
-        caixa.configure(state="normal")
-        for trecho, marca in partes:
-            caixa.insert("end-2c", trecho, marca)
-        excesso = int(caixa.index("end-1c").split(".")[0]) - 2000
-        if excesso > 0:
-            caixa.delete("1.0", f"{excesso}.0")
-        caixa.configure(state="disabled")
-        if no_fim:  # não puxa a tela de quem rolou para ler algo acima
-            caixa.see("end")
+        for caixa in self.registros:
+            no_fim = caixa.yview()[1] > 0.999
+            caixa.configure(state="normal")
+            for trecho, marca in partes:
+                caixa.insert("end-2c", trecho, (marca, "linha"))
+            excesso = int(caixa.index("end-1c").split(".")[0]) - 2000
+            if excesso > 0:
+                caixa.delete("1.0", f"{excesso}.0")
+            caixa.configure(state="disabled")
+            if no_fim:  # não puxa a tela de quem rolou para ler algo acima
+                caixa.see("end")
 
     def _animar(self):
         self._quadro += 1
         self._digitar()
         if self._quadro % 2 == 0:
             self._desenhar_sinal()
+            self.etapas.animar()
+        if self.visao and self.palco.winfo_viewable():
+            if self._quadro % 3 == 0:
+                self.palco.atualizar()
+                self.palco.mostrar_lista()
+            self.palco.mover_cursor()
         if self._quadro % 16 == 0:
             aceso = self.digitando or self._quadro % 32 == 0
-            self.atividade.tag_config("cursor", foreground=VERDE if aceso else PAINEL)
+            for caixa in self.registros:
+                apagado = caixa.cget("fg_color")
+                caixa.tag_config("cursor", foreground=VERDE if aceso else apagado)
         for i, resta in enumerate(self.brilho):
             if resta:
                 self.brilho[i] -= 1
@@ -550,7 +763,7 @@ class Janela(ctk.CTk):
             fazenda=fazenda if zeradas else "",
             zona=zona if zeradas else "",
             talhao=talhao if zeradas else "",
-            tela_cheia=self.var_tela_cheia.get(),
+            segundo_plano=self.var_fundo.get(),
         )
 
     def _iniciar(self):
@@ -583,6 +796,7 @@ class Janela(ctk.CTk):
         if self.fechando:
             return
         self.fechando = True
+        self._mostrar_flutuante(False)
         self.withdraw()
 
         def encerrar():
@@ -628,6 +842,31 @@ class Janela(ctk.CTk):
 
     def _ao_estado(self, estado):
         self._mostrar_estado(estado)
+
+    def _ao_visao(self, visao):
+        self.visao = visao
+        self.palco.ligar(visao)
+        if not visao:
+            self._ampliar(False)
+        self._arrumar()
+
+    def _ao_tela(self, _valor):
+        """O Chrome acabou de aparecer ou de ir para o segundo plano."""
+        if not self.visao:
+            return
+        escondido = not self.visao.visivel
+        self._ampliar(escondido and self.robo.estado == automacao.AGUARDANDO)
+        if escondido:
+            self.deiconify()
+            self.lift()
+
+    def _ao_etapa(self, numero):
+        if numero == 0:
+            self.rotulo_ficha.configure(text=f"Ficha {self.robo.fichas + 1}")
+        self.etapas.ir_para(numero)
+
+    def _ao_foco(self, valor):
+        self.palco.apontar(*valor)
 
     def _ao_contadores(self, valor):
         for i, (antes, agora) in enumerate(zip(self.numeros, valor)):

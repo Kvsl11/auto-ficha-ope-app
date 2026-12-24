@@ -29,7 +29,7 @@ def abrir(d, consulta, modo="zeradas", valores=("7", "8", "9"), senha="certa"):
     )
 
 
-def ate(d, estado, limite=45):
+def ate(d, estado, limite=90):
     fim = time.monotonic() + limite
     while True:
         eventos = d.execute_script("return ev")

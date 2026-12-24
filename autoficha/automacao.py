@@ -24,8 +24,9 @@ from selenium.common.exceptions import (
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
+from urllib3.exceptions import HTTPError
 
-from . import config
+from . import config, visao
 
 log = logging.getLogger(__name__)
 
@@ -65,8 +66,20 @@ X_CANCELAR = "/html/body/div[1]/div/div/div/div[3]/div[2]/button[1]"
 X_ABA = "/html/body/div[1]/div/div/div/div[3]/div[1]/nav/span/ul/li[3]/a"
 CSS_ANIMACAO = "div.router-animation-container"
 
+ETAPAS = ("Abrir a ficha", "Preencher as linhas", "Salvar", "Voltar para a lista")
 NOMES = ("Fazenda", "Zona", "Talhão")
 COLUNAS = (4, 5, 6)
+
+
+# Os dois devolvem o centro do elemento na tela, para mostrar onde o robô agiu.
+_CENTRO = (
+    "const r = arguments[0].getBoundingClientRect();"
+    "const ponto = [r.left + r.width / 2, r.top + r.height / 2];"
+)
+JS_CENTRO = _CENTRO + "return ponto;"
+JS_CLICAR = (
+    "arguments[0].scrollIntoView();" + _CENTRO + "arguments[0].click(); return ponto;"
+)
 
 
 class Cancelado(Exception):
@@ -89,7 +102,7 @@ class Dados:
     fazenda: str = ""
     zona: str = ""
     talhao: str = ""
-    tela_cheia: bool = True
+    segundo_plano: bool = False
 
     @property
     def valores(self):
@@ -144,6 +157,7 @@ class Automacao:
         self._thread = None
         self._parar = threading.Event()
         self._liberado = threading.Event()  # desligado = pausado
+        self.visao = None  # ligação que mostra o Chrome dentro do app
         self.estado = OCIOSO
         self.fichas = 0
         self.linhas = 0
@@ -208,6 +222,14 @@ class Automacao:
     def _contadores(self):
         self._ao_evento("contadores", (self.fichas, self.linhas))
 
+    def _etapa(self, numero):
+        """Posição em ETAPAS."""
+        self._ao_evento("etapa", numero)
+
+    def _foco(self, ponto, legenda):
+        """Onde o robô acabou de agir, para a tela mostrar."""
+        self._ao_evento("foco", (*ponto, legenda))
+
     # ---- controle ----
 
     def _ponto(self):
@@ -253,40 +275,38 @@ class Automacao:
     # elemento e agir ficam dentro da mesma espera: se ele for trocado no meio,
     # _esperar ignora o erro e tudo é refeito com o elemento novo.
 
-    def _clicar(self, xpath, segundos=30):
+    def _clicar(self, xpath, segundos=30, legenda=""):
         """Clique por JavaScript: funciona mesmo com algo cobrindo o botão."""
 
         def clicar(driver):
             elemento = driver.find_element(By.XPATH, xpath)
-            driver.execute_script(
-                "arguments[0].scrollIntoView(); arguments[0].click();", elemento
-            )
-            return True
+            return driver.execute_script(JS_CLICAR, elemento)
 
-        self._esperar(clicar, segundos)
+        self._foco(self._esperar(clicar, segundos), legenda)
 
-    def _clicar_liberado(self, xpath, segundos=30):
+    def _clicar_liberado(self, xpath, segundos=30, legenda=""):
         """Clique normal, só quando o botão está visível e habilitado."""
 
         def clicar(driver):
             elemento = EC.element_to_be_clickable((By.XPATH, xpath))(driver)
             if not elemento:
                 return False
+            ponto = driver.execute_script(JS_CENTRO, elemento)
             elemento.click()
-            return True
+            return ponto
 
-        self._esperar(clicar, segundos)
+        self._foco(self._esperar(clicar, segundos), legenda)
 
-    def _escrever(self, xpath, texto, segundos=30):
+    def _escrever(self, xpath, texto, segundos=30, legenda=""):
         def escrever(driver):
             campo = driver.find_element(By.XPATH, xpath)
             if not campo.is_displayed():
                 return False
             campo.clear()
             campo.send_keys(texto)
-            return True
+            return driver.execute_script(JS_CENTRO, campo)
 
-        self._esperar(escrever, segundos)
+        self._foco(self._esperar(escrever, segundos), legenda)
 
     def _pagina_pronta(self):
         self._esperar(
@@ -299,6 +319,7 @@ class Automacao:
         try:
             self._dizer("info", "Abrindo o Chrome...")
             self._driver = self._criar_driver(self._dados, self._dizer, self._parar)
+            self._ligar_visao()
             self._paradas = {}  # ver _escolher
             self._minimo = 0
             self._anterior = None
@@ -326,7 +347,31 @@ class Automacao:
             self._fechar_driver()
             self._mudar_estado(OCIOSO)
 
+    def _ligar_visao(self):
+        try:
+            self.visao = visao.Visao(
+                self._driver.capabilities["goog:chromeOptions"]["debuggerAddress"],
+                self._driver.current_window_handle,
+            )
+            self.visao.mostrar(not self._dados.segundo_plano)
+            self._ao_evento("visao", self.visao)
+        except Exception:
+            log.warning("Sem imagem ao vivo do Chrome", exc_info=True)
+            if self.visao:
+                self.visao.fechar()
+                self.visao = None
+            if self._dados.segundo_plano:
+                self._dizer("aviso", "O segundo plano não funcionou. O Chrome ficará visível.")
+            try:
+                self._driver.maximize_window()
+            except WebDriverException:
+                log.debug("Não foi possível maximizar", exc_info=True)
+
     def _fechar_driver(self):
+        ligada, self.visao = self.visao, None
+        if ligada:
+            self._ao_evento("visao", None)
+            ligada.fechar()
         driver, self._driver = self._driver, None
         if driver:
             try:
@@ -338,16 +383,11 @@ class Automacao:
         self._dizer("info", "Acessando o portal...")
         self._driver.get(self._url)
         self._dormir(1)
-        if self._dados.tela_cheia:
-            try:
-                self._driver.maximize_window()
-            except WebDriverException:
-                log.debug("Não foi possível maximizar", exc_info=True)
         self._pagina_pronta()
         try:
-            self._escrever(X_USUARIO, self._dados.usuario)
-            self._escrever(X_SENHA, self._dados.senha)
-            self._clicar(X_LOGIN)
+            self._escrever(X_USUARIO, self._dados.usuario, legenda="Usuário")
+            self._escrever(X_SENHA, self._dados.senha, legenda="Senha")
+            self._clicar(X_LOGIN, legenda="Entrar")
         except TimeoutException:
             raise FalhaLogin(
                 "A tela de login do portal não apareceu. Verifique a internet."
@@ -369,8 +409,8 @@ class Automacao:
             def abriu(driver):
                 return driver.current_url != endereco or driver.find_elements(By.XPATH, X_LISTA)
 
-            self._clicar(X_FERRAMENTAS)
-            self._clicar(X_FICHA_OPERADOR)
+            self._clicar(X_FERRAMENTAS, legenda="Menu")
+            self._clicar(X_FICHA_OPERADOR, legenda="Ficha do operador")
             try:
                 self._esperar(abriu, 4)
             except TimeoutException:
@@ -474,15 +514,14 @@ class Automacao:
             botao = driver.find_element(
                 By.XPATH, f"{X_CORPO_LISTA}/tr[{indice + 1}]/td[12]//button"
             )
-            driver.execute_script(
-                "arguments[0].scrollIntoView(); arguments[0].click();", botao
-            )
+            self._foco(driver.execute_script(JS_CLICAR, botao), "Abrir ficha")
             return lista[indice], indice, lista.count(lista[indice])
 
         return self._esperar(abrir)
 
     def _conferir_saida(self, texto, indice, iguais, corrigidas, conteudo):
         """Depois de salvar: a ficha saiu da lista ou ficou parada nela?"""
+        self._etapa(3)
         try:
             self._esperar(lambda _d: any(self._ler_lista()), 20)
         except TimeoutException:
@@ -536,6 +575,7 @@ class Automacao:
         return True
 
     def _processar_ficha(self):
+        self._etapa(0)
         self._dizer("info", f"Abrindo a ficha {self.fichas + 1}...")
         ficha = self._abrir_ficha()
         self._pagina_pronta()
@@ -544,6 +584,7 @@ class Automacao:
         except TimeoutException:
             raise FalhaFicha("a tabela da ficha não carregou") from None
 
+        self._etapa(1)
         aberta = time.monotonic()
         self._sem_resposta = False
         corrigidas = self._corrigir_linhas()
@@ -552,14 +593,15 @@ class Automacao:
 
         self._ponto()
         conteudo = self._ler_tabela()
+        self._etapa(2)
         try:
-            self._clicar_liberado(X_SALVAR, 30 if corrigidas else 3)
+            self._clicar_liberado(X_SALVAR, 30 if corrigidas else 3, "Salvar")
         except (TimeoutException, WebDriverException) as erro:
             if navegador_fechado(erro):
                 raise
             # Sem nada para preencher, o portal pode não liberar o Salvar.
             if not corrigidas and self._driver.find_elements(By.XPATH, X_CANCELAR):
-                self._clicar(X_CANCELAR)
+                self._clicar(X_CANCELAR, legenda="Cancelar")
                 self._dizer("info", "Nada para preencher nesta ficha.")
                 self._conferir_saida(*ficha, corrigidas, conteudo)
                 return
@@ -646,11 +688,11 @@ class Automacao:
 
         if not caixa.is_selected():
             caixa.click()
-        for xpath, valor in zip(X_CAMPOS, valores):
+        for nome, xpath, valor in zip(NOMES, X_CAMPOS, valores):
             if valor is not None:
-                self._escrever(xpath, str(valor), 10)
+                self._escrever(xpath, str(valor), 10, f"{nome} {valor}")
         self._esperar(EC.element_to_be_clickable((By.XPATH, X_ALTERAR)), 10)
-        self._clicar(X_ALTERAR, 10)
+        self._clicar(X_ALTERAR, 10, "Alterar")
 
         # Sem esperar o portal redesenhar, a próxima linha ainda pareceria zerada
         # e o mesmo trabalho seria repetido.
@@ -695,7 +737,7 @@ class Automacao:
         if "disabled" in (item.get_attribute("class") or "").split():
             return False
         primeira = self._ler_tabela()
-        self._clicar_liberado(X_ABA)
+        self._clicar_liberado(X_ABA, legenda="Segunda página")
         # Páginas com linhas iguais não mudam o texto: nesse caso, segue após 1 s.
         try:
             self._esperar(lambda _d: self._ler_tabela() != primeira, 1)
@@ -731,7 +773,8 @@ def resumo(erro):
 
 
 def navegador_fechado(erro):
-    if isinstance(erro, NoSuchWindowException):
+    # Os dois últimos: o programa que controla o Chrome parou de responder.
+    if isinstance(erro, (NoSuchWindowException, ConnectionError, HTTPError)):
         return True
     texto = str(erro).lower()
     return any(
@@ -801,11 +844,13 @@ def _opcoes(classe, dados):
         "--no-sandbox",
         "--disable-dev-shm-usage",
         "--force-device-scale-factor=1",
-        "--window-size=1920,1080",
-        "--start-maximized",
+        *visao.ARGUMENTOS,
     ]
-    if dados.tela_cheia:
-        argumentos.append("--kiosk")
+    if dados.segundo_plano:  # já nasce escondido, sem piscar na tela
+        largura, altura = visao.TAMANHO
+        argumentos += [f"--window-size={largura},{altura}", f"--window-position={visao.FORA},0"]
+    else:
+        argumentos += ["--window-size=1920,1080", "--start-maximized"]
     for argumento in argumentos:
         opcoes.add_argument(argumento)
     return opcoes

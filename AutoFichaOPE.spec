@@ -35,7 +35,7 @@ if sys.platform == "win32":
 a = Analysis(
     ["principal.py"],
     datas=[("recursos/icone.ico", "recursos"), ("recursos/icone.png", "recursos")],
-    hiddenimports=["undetected_chromedriver", "setuptools", "distutils", "distutils.version"]
+    hiddenimports=["PIL._tkinter_finder", "undetected_chromedriver", "setuptools", "distutils", "distutils.version"]
     + (["win32com.client", "pythoncom"] if sys.platform == "win32" else ["keyring"]),
     excludes=["pytest", "PIL.ImageQt", "numpy"],
 )

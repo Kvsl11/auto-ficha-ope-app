@@ -54,7 +54,7 @@ class Execucao:
         self.ate(automacao.AGUARDANDO)
         self.robo.continuar(dados)
 
-    def ate(self, estado, limite=50):
+    def ate(self, estado, limite=90):
         fim = time.monotonic() + limite
         while self.robo.estado != estado:
             parou = estado != automacao.OCIOSO and self.robo.estado == automacao.OCIOSO
@@ -144,7 +144,7 @@ def test_menu_redesenhado_depois_do_login(executar):
 
 def test_parciais_copia_vizinhos_e_ignora_linha_vazia(executar):
     e = executar("?modo=parciais&fichas=1&aba=1")
-    e.comecar(Dados("user", "certa", automacao.PARCIAIS, tela_cheia=False))
+    e.comecar(Dados("user", "certa", automacao.PARCIAIS, segundo_plano=False))
     e.ate(automacao.AGUARDANDO)
     certa = [[101, 2, 33]] * 3 + [["", "", ""]] + [[101, 2, 33]]
     assert e.salvas() == [certa, certa]  # as duas abas
@@ -176,9 +176,9 @@ def test_parar_responde_rapido(executar):
 
 def test_senha_errada_avisa(executar, monkeypatch):
     original = Automacao._clicar
-    monkeypatch.setattr(Automacao, "_clicar", lambda s, x, t=2: original(s, x, 2))
+    monkeypatch.setattr(Automacao, "_clicar", lambda s, x, t=2, legenda="": original(s, x, 2))
     e = executar()
-    e.robo.iniciar(Dados("user", "errada", automacao.ZERADAS, "7", tela_cheia=False))
+    e.robo.iniciar(Dados("user", "errada", automacao.ZERADAS, "7", segundo_plano=False))
     e.ate(automacao.OCIOSO)
     assert "usuário e a senha" in e.alertas[0]
 

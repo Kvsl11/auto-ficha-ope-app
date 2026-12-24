@@ -1,8 +1,10 @@
 customtkinter==6.0.0
+pillow==13.0.0
 requests==2.34.2
 selenium==4.55.0
 setuptools==84.2.1
 truststore==0.10.5
 undetected-chromedriver==3.5.5
+websocket-client==1.9.2
 keyring==25.7.0; sys_platform != "win32"
 pywin32; sys_platform == "win32"

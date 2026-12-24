@@ -1,0 +1,124 @@
+"""O Chrome escondido de verdade: precisa de uma tela (no Linux do GitHub, Xvfb)."""
+
+import time
+from pathlib import Path
+
+import pytest
+from selenium import webdriver
+
+from autoficha import automacao, credenciais, visao
+from autoficha.automacao import Dados
+
+PORTAL = (Path(__file__).parent / "portal_falso.html").as_uri()
+PAGINA = """data:text/html,<body style="margin:0">
+<input id="a" style="position:absolute;left:100px;top:100px;width:300px;height:40px">
+<select id="s" style="position:absolute;left:100px;top:200px;width:300px;height:40px"
+ onchange="document.title=this.value"><option>um</option><option>dois</option></select>
+<h1 id="h">0</h1><script>let n=0;setInterval(()=>h.textContent=n++,50)</script>"""
+
+
+def abrir(dados):
+    return webdriver.Chrome(options=automacao._opcoes(webdriver.ChromeOptions, dados))
+
+
+def ate(condicao, limite=20, passo=lambda: None):
+    fim = time.monotonic() + limite
+    while not condicao():
+        assert time.monotonic() < fim, "não aconteceu a tempo"
+        passo()
+        time.sleep(0.01)
+
+
+@pytest.fixture
+def chrome():
+    driver = abrir(Dados(segundo_plano=True))
+    driver.get(PAGINA)
+    vista = visao.Visao(
+        driver.capabilities["goog:chromeOptions"]["debuggerAddress"],
+        driver.current_window_handle,
+    )
+    yield driver, vista
+    vista.fechar()
+    driver.quit()
+
+
+def quadros(vista, segundos=2):
+    fim, total = time.monotonic() + segundos, 0
+    while time.monotonic() < fim:
+        total += vista.quadro_novo() is not None
+        time.sleep(0.01)
+    return total
+
+
+def test_escondido_continua_ao_vivo_e_volta_a_aparecer(chrome):
+    driver, vista = chrome
+    lado = "return screenX + outerWidth"
+    for visivel in (False, True, False):
+        vista.mostrar(visivel)
+        time.sleep(1.5)  # no Mac, entrar e sair da tela cheia é animado
+        assert (driver.execute_script(lado) > 100) == visivel
+        assert quadros(vista) >= 6
+
+
+def test_mouse_teclado_e_lista(chrome):
+    driver, vista = chrome
+    vista.mostrar(False)
+    vista.apertar(150, 120)
+    vista.soltar(150, 120)
+    for letra in "Olá 12":
+        vista.tecla("", letra)
+    vista.tecla("BackSpace", "")
+    ate(lambda: driver.execute_script("return a.value") == "Olá 1")
+    vista.selecionar_tudo()
+    vista.colar("ação")
+    ate(lambda: driver.execute_script("return a.value") == "ação")
+    assert vista.opcoes(150, 120) is None
+    assert vista.opcoes(150, 220) == [["um", "dois"], 0]
+    vista.escolher(150, 220, 1)
+    ate(lambda: driver.execute_script("return [s.value, document.title]") == ["dois"] * 2)
+
+
+def test_janela_do_app_em_segundo_plano(monkeypatch, tmp_path):
+    from autoficha import interface
+
+    monkeypatch.setenv("AUTOFICHA_PASTA", str(tmp_path))
+    monkeypatch.setattr(credenciais, "carregar", lambda: ("user", "certa"))
+    monkeypatch.setattr(credenciais, "salvar", lambda *_: None)
+    erros = []
+    monkeypatch.setattr(interface.log, "exception", lambda *a: erros.append(a))
+    app = interface.Janela(servicos=False)
+    app.report_callback_exception = lambda *a: erros.append(a)
+    robo = app.robo
+    robo._url = PORTAL + "?fichas=2&filtro=1"
+    robo._criar_driver = lambda dados, *_: abrir(dados)
+    for campo, valor in zip(app.campos_valor, "789"):
+        campo.insert(0, valor)
+
+    app._iniciar()
+    ate(lambda: robo.estado == automacao.AGUARDANDO and app.ampliado, 40, app.update)
+    ate(lambda: app.palco._quadro, 10, app.update)
+    x, y = robo._driver.execute_script(
+        "const r = document.getElementById('filtrar').getBoundingClientRect();"
+        "return [r.left + r.width / 2, r.top + r.height / 2]"
+    )
+    x, y = map(round, app.palco._para_tela(x, y))
+    app.palco.event_generate("<ButtonPress-1>", x=x, y=y)
+    app.palco.event_generate("<ButtonRelease-1>", x=x, y=y)
+    linhas = "return document.querySelectorAll('#maintable tr').length"
+    ate(lambda: robo._driver.execute_script(linhas) == 2, 10, app.update)
+
+    app._continuar()
+    ate(lambda: not app.ampliado and app.andamento.winfo_manager(), 10, app.update)
+    app._alternar_chrome()
+    ate(lambda: app.flutuante, 15, app.update)
+    app._alternar_chrome()
+    ate(lambda: not app.flutuante, 15, app.update)
+    ate(lambda: robo.estado == automacao.AGUARDANDO, 60, app.update)
+    assert robo._driver.execute_script("return salvas") == [[[7, 8, 9]] * 3] * 2
+
+    robo.parar()
+    ate(lambda: robo.estado == automacao.OCIOSO and not app.visao, 20, app.update)
+    assert app.formulario.winfo_manager() and not erros
+    app.after_cancel(app._ciclo)
+    app.after_cancel(app._animacao)
+    app.destroy()

@@ -35,7 +35,7 @@ jobs:
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
 
       - name: Testes
-        run: python -m pytest -v
+        run: python -m pytest -v -n auto
 
       - name: Teste real de instalação e atualização
         run: python tests/atualizacao_real.py
