@@ -70,6 +70,25 @@ ETAPAS = ("Abrir a ficha", "Preencher as linhas", "Salvar", "Voltar para a lista
 NOMES = ("Fazenda", "Zona", "Talhão")
 COLUNAS = (4, 5, 6)
 
+# Mostra o elemento rolando só a lista onde ele está. O scrollIntoView rola também
+# a janela das fichas, que sobe e fica presa no alto da tela.
+JS_CLICAR = """
+const e = arguments[0];
+let p = e.parentElement;
+while (p && p !== document.body && !(p.scrollHeight > p.clientHeight + 1
+       && /auto|scroll/.test(getComputedStyle(p).overflowY))) p = p.parentElement;
+if (p && p !== document.body) {
+  const a = e.getBoundingClientRect(), b = p.getBoundingClientRect();
+  if (a.top < b.top || a.bottom > b.top + p.clientHeight)
+    p.scrollTop += a.top - b.top - (p.clientHeight - a.height) / 2;
+}
+e.click();
+"""
+# Desfaz a rolagem de tudo o que está em volta da lista.
+JS_ENDIREITAR = """
+for (let q = p && p.parentElement; q; q = q.parentElement) if (q.scrollTop) q.scrollTop = 0;
+"""
+
 
 class Cancelado(Exception):
     """O usuário pediu para parar."""
@@ -270,7 +289,7 @@ class Automacao:
         def clicar(driver):
             elemento = driver.find_element(By.XPATH, xpath)
             driver.execute_script(
-                "arguments[0].scrollIntoView(); arguments[0].click();", elemento
+                JS_CLICAR, elemento
             )
             return True
 
@@ -509,7 +528,7 @@ class Automacao:
                 By.XPATH, f"{X_CORPO_LISTA}/tr[{indice + 1}]/td[12]//button"
             )
             driver.execute_script(
-                "arguments[0].scrollIntoView(); arguments[0].click();", botao
+                JS_CLICAR + JS_ENDIREITAR, botao
             )
             self._foco("Abrir ficha")
             return lista[indice], indice, lista.count(lista[indice])

@@ -94,11 +94,24 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
     if (f) f();
   }
 
+  /* Rola só a lista onde o elemento está; o scrollIntoView moveria a janela toda. */
+  function rolar(e, endireitar) {
+    var p = e.parentElement;
+    while (p && p !== document.body && !(p.scrollHeight > p.clientHeight + 1
+           && /auto|scroll/.test(getComputedStyle(p).overflowY))) p = p.parentElement;
+    if (!p || p === document.body) return;
+    var a = e.getBoundingClientRect(), b = p.getBoundingClientRect();
+    if (a.top < b.top || a.bottom > b.top + p.clientHeight) {
+      p.scrollTop += a.top - b.top - (p.clientHeight - a.height) / 2;
+    }
+    for (var q = p.parentElement; endireitar && q; q = q.parentElement) if (q.scrollTop) q.scrollTop = 0;
+  }
+
   async function clicar(xpath, segundos, legenda) {
     await esperar(function () {
       var e = achar(xpath);
       if (!e || e.disabled) return false;
-      e.scrollIntoView({ block: "center" });
+      rolar(e);
       e.click();
       return true;
     }, segundos);
@@ -299,7 +312,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
         aberta = { texto: lista[i], indice: i, iguais: quantas(lista, lista[i]) };
         var linha = Array.prototype.filter.call(achar(X.corpoLista).children, function (e) { return e.tagName === "TR"; })[i];
         var botao = linha.cells[11].querySelector("button");
-        botao.scrollIntoView({ block: "center" });
+        rolar(botao, true);
         botao.click();
         return true;
       });

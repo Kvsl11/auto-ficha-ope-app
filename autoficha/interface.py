@@ -93,6 +93,8 @@ class Janela(ctk.CTk):
         self.tamanho_antes = None
         self.flutuante = None
         self.estado_janela = None  # guardado enquanto o app sai da frente
+        self.barra_a_vista = True
+        self.lugar_barra = (0, 0)
         self.lugar_flutuante = None  # onde o usuário arrastou
         self.registros = []  # caixas onde o log é escrito
 
@@ -566,6 +568,16 @@ class Janela(ctk.CTk):
             self.lift()
             self.focus_force()
 
+    def _acompanhar_chrome(self):
+        """A barra só aparece com o Chrome do robô na frente, não sobre outros programas."""
+        na_frente = self.visao.na_frente() if self.visao else None
+        if na_frente is None or na_frente == self.barra_a_vista:
+            return
+        self.barra_a_vista = na_frente
+        x, y = self.lugar_barra
+        # Muda de lugar em vez de esconder: reaparecer tiraria o foco do Chrome.
+        self.flutuante.geometry(f"+{x}+{y}" if na_frente else f"+{x}+{y + 20000}")
+
     def _mostrar_flutuante(self, mostrar):
         """Com o Chrome em tela cheia, uma barra por cima dele traz os controles."""
         if self.flutuante:
@@ -608,10 +620,13 @@ class Janela(ctk.CTk):
             (self.winfo_screenwidth() - barra.winfo_reqwidth()) // 2,
             self.winfo_screenheight() - barra.winfo_reqheight() - 60,
         )
+        self.lugar_barra = (x, y)
+        self.barra_a_vista = True
         barra.geometry(f"+{x}+{y}")
+        self._acompanhar_chrome()
 
         def arrastar(evento):
-            self.lugar_flutuante = (evento.x_root - 40, evento.y_root - 20)
+            self.lugar_flutuante = self.lugar_barra = (evento.x_root - 40, evento.y_root - 20)
             barra.geometry("+{}+{}".format(*self.lugar_flutuante))
 
         rotulo.bind("<B1-Motion>", arrastar)
@@ -747,6 +762,8 @@ class Janela(ctk.CTk):
             self.palco.atualizar()
             self.palco.mostrar_lista()
             self.palco.atualizar_ponteiro()
+        if self.flutuante and self._quadro % 4 == 0:
+            self._acompanhar_chrome()
         if self.aceso:
             self.aceso[1] -= 1
             if self.aceso[1] == 0:

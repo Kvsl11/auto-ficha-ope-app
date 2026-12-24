@@ -7,6 +7,7 @@ nunca esperar pela outra. É ela também que esconde e mostra a janela do Chrome
 import base64
 import json
 import logging
+import os
 import queue
 import threading
 import urllib.request
@@ -49,9 +50,9 @@ TECLAS = {
 }
 
 
-def _janela_escondida():
-    """No Windows, a janela do Chrome que está fora da tela."""
-    if not config.WINDOWS:
+def _janela(processo):
+    """No Windows, a janela principal deste Chrome."""
+    if not (config.WINDOWS and processo):
         return None
     import ctypes
     from ctypes import wintypes
@@ -60,21 +61,65 @@ def _janela_escondida():
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def olhar(janela, _):
+        janela = wintypes.HWND(janela)
         classe, lugar = ctypes.create_unicode_buffer(64), wintypes.RECT()
-        user32.GetClassNameW(wintypes.HWND(janela), classe, 64)
-        user32.GetWindowRect(wintypes.HWND(janela), ctypes.byref(lugar))
+        user32.GetClassNameW(janela, classe, 64)
+        user32.GetWindowRect(janela, ctypes.byref(lugar))
         if (
             classe.value == "Chrome_WidgetWin_1"
-            and lugar.left < FORA / 2
             and lugar.right - lugar.left > 400
-            and user32.IsWindowVisible(wintypes.HWND(janela))
-            and not user32.IsIconic(wintypes.HWND(janela))
+            and user32.IsWindowVisible(janela)
+            and _dono(user32, janela) == processo
         ):
-            achadas.append(janela)
+            achadas.append(janela.value)
         return True
 
     user32.EnumWindows(olhar, 0)
     return achadas[0] if achadas else None
+
+
+def _dono(user32, janela):
+    import ctypes
+    from ctypes import wintypes
+
+    processo = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(janela, ctypes.byref(processo))
+    return processo.value
+
+
+def _processo_do_chrome(abrir, endereco):
+    """Número do processo, para reconhecer as janelas deste Chrome entre outras."""
+    with abrir(f"http://{endereco}/json/version", timeout=10) as resposta:
+        url = json.load(resposta)["webSocketDebuggerUrl"]
+    ws = websocket.create_connection(
+        url, timeout=10, suppress_origin=True, http_no_proxy=["127.0.0.1", "localhost"]
+    )
+    try:
+        ws.send(json.dumps({"id": 1, "method": "SystemInfo.getProcessInfo"}))
+        while True:
+            mensagem = json.loads(ws.recv())
+            if mensagem.get("id") == 1:
+                processos = mensagem["result"]["processInfo"]
+                return next(p["id"] for p in processos if p["type"] == "browser")
+    finally:
+        ws.close()
+
+
+def _na_barra(janela, mostrar):
+    """Põe ou tira a janela da barra de tarefas e do Alt+Tab do Windows."""
+    import ctypes
+    from ctypes import wintypes
+
+    ESTILO, FERRAMENTA, APLICATIVO = -20, 0x80, 0x40000
+    ESCONDER, MOSTRAR_SEM_ATIVAR = 0, 8
+    user32, janela = ctypes.WinDLL("user32"), wintypes.HWND(janela)
+    antes = user32.GetWindowLongW(janela, ESTILO)
+    depois = antes & ~FERRAMENTA if mostrar else (antes | FERRAMENTA) & ~APLICATIVO
+    if depois == antes:
+        return
+    user32.ShowWindow(janela, ESCONDER)  # a barra só olha o estilo quando a janela aparece
+    user32.SetWindowLongW(janela, ESTILO, depois)
+    user32.ShowWindow(janela, MOSTRAR_SEM_ATIVAR)
 
 
 def _trazer_para_frente(janela):
@@ -103,6 +148,11 @@ class Visao:
             http_no_proxy=["127.0.0.1", "localhost"],
         )
         self._ws.settimeout(None)
+        try:
+            self.processo = _processo_do_chrome(abrir, endereco)
+        except Exception:
+            log.warning("Processo do Chrome não identificado", exc_info=True)
+            self.processo = None
         self._trava = threading.Lock()
         self._numero = 0
         self._respostas = {}
@@ -206,6 +256,20 @@ class Visao:
 
     # ---- janela do Chrome ----
 
+    def na_frente(self):
+        """Se o usuário está neste Chrome (ou no próprio app), e não em outro programa."""
+        if not (config.WINDOWS and self.processo):
+            return True  # sem como saber
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32")
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        janela = user32.GetForegroundWindow()
+        if not janela:
+            return None  # no meio de uma troca de janela
+        return _dono(user32, wintypes.HWND(janela)) in (self.processo, os.getpid())
+
     def mostrar(self, visivel):
         janela = self.pedir("Browser.getWindowForTarget")
         numero, estado = janela["windowId"], janela["bounds"].get("windowState")
@@ -216,9 +280,13 @@ class Visao:
         if estado != "normal":  # só uma janela normal pode ser movida
             ajustar(windowState="normal")
         largura, altura = TAMANHO
-        chrome = _janela_escondida() if visivel else None
+        chrome = _janela(self.processo)
+        if chrome and visivel:
+            _na_barra(chrome, True)
         ajustar(left=0 if visivel else FORA, top=0, width=largura, height=altura)
         self.visivel = visivel
+        if chrome and not visivel:
+            _na_barra(chrome, False)
         if visivel:
             ajustar(windowState="fullscreen")
             self.enviar("Page.bringToFront")
