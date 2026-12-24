@@ -111,7 +111,7 @@ class CampoSenha(ctk.CTkEntry):
     def _create_grid(self):
         super()._create_grid()  # refeito também quando a escala da tela muda
         margem = self._apply_widget_scaling(self._corner_radius)
-        self._entry.grid_configure(padx=(margem, self._apply_widget_scaling(44)))
+        self._entry.grid_configure(padx=(margem, self._apply_widget_scaling(50)))
 
     def alternar(self):
         self.a_vista = not self.a_vista
