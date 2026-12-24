@@ -121,7 +121,7 @@ def test_janela_do_app_em_segundo_plano(monkeypatch, tmp_path):
     app = interface.Janela(servicos=False)
     app.report_callback_exception = lambda *a: erros.append(a)
     robo = app.robo
-    robo._url = PORTAL + "?fichas=2&filtro=1"
+    robo._url = PORTAL + "?fichas=6&filtro=1"
     robo._criar_driver = lambda dados, *_: abrir(dados)
     for campo, valor in zip(app.campos_valor, "789"):
         campo.insert(0, valor)
@@ -147,7 +147,7 @@ def test_janela_do_app_em_segundo_plano(monkeypatch, tmp_path):
     app.palco.event_generate("<ButtonPress-1>", x=x, y=y)
     app.palco.event_generate("<ButtonRelease-1>", x=x, y=y)
     linhas = "return document.querySelectorAll('#maintable tr').length"
-    ate(lambda: robo._driver.execute_script(linhas) == 2, 10, app.update)
+    ate(lambda: robo._driver.execute_script(linhas) == 6, 10, app.update)
 
     app._continuar()
     ate(lambda: not app.ampliado and app.andamento.winfo_manager(), 10, app.update)
@@ -169,7 +169,16 @@ def test_janela_do_app_em_segundo_plano(monkeypatch, tmp_path):
     app._alternar_chrome()
     ate(lambda: not app.flutuante and app.state() != "withdrawn", 15, app.update)
     ate(lambda: robo.estado == automacao.AGUARDANDO, 60, app.update)
-    assert robo._driver.execute_script("return salvas") == [[[7, 8, 9]] * 3] * 2
+    assert robo._driver.execute_script("return salvas") == [[[7, 8, 9]] * 3] * 6
+    # O cursor foi desenhado enquanto o Chrome estava à vista, e há um cartão por ficha.
+    cursor = "return document.getElementById('autofix-mouse').shadowRoot.textContent.trim()"
+    assert robo._driver.execute_script(cursor)
+    app.update()
+    assert [f["estado"] for f in app.lista.fichas] == ["corrigida"] * 6
+    assert app.lista.fichas[0]["valores"] == [("Fazenda", 7), ("Zona", 8), ("Talhão", 9)]
+    app._alternar_detalhes()
+    assert app.registro.winfo_manager() and not app.lista.winfo_manager()
+    app._alternar_detalhes()
 
     robo.parar()
     ate(lambda: robo.estado == automacao.OCIOSO and not app.visao, 20, app.update)

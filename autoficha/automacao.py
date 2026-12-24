@@ -15,6 +15,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 
 from selenium.common.exceptions import (
+    JavascriptException,
     NoSuchElementException,
     NoSuchWindowException,
     StaleElementReferenceException,
@@ -72,7 +73,7 @@ COLUNAS = (4, 5, 6)
 
 # Mostra o elemento rolando só a lista onde ele está. O scrollIntoView rola também
 # a janela das fichas, que sobe e fica presa no alto da tela.
-JS_CLICAR = """
+JS_ROLAR = """
 const e = arguments[0];
 let p = e.parentElement;
 while (p && p !== document.body && !(p.scrollHeight > p.clientHeight + 1
@@ -82,11 +83,49 @@ if (p && p !== document.body) {
   if (a.top < b.top || a.bottom > b.top + p.clientHeight)
     p.scrollTop += a.top - b.top - (p.clientHeight - a.height) / 2;
 }
-e.click();
 """
+JS_CLICAR = JS_ROLAR + "e.click();"
 # Desfaz a rolagem de tudo o que está em volta da lista.
 JS_ENDIREITAR = """
 for (let q = p && p.parentElement; q; q = q.parentElement) if (q.scrollTop) q.scrollTop = 0;
+"""
+
+# Um mouse desenhado por cima da página, para quem está vendo o Chrome acompanhar.
+# Não recebe cliques e some sozinho quando o robô para.
+JS_MOUSE = """
+const legenda = arguments[1], tempo = arguments[2];
+let m = document.getElementById('autofix-mouse');
+if (!m) {
+  m = document.createElement('div');
+  m.id = 'autofix-mouse';
+  m.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;opacity:0';
+  const raiz = m.attachShadow({mode: 'open'}), estilo = new CSSStyleSheet();
+  // Assim funciona mesmo que o portal proíba estilos escritos na página.
+  estilo.replaceSync(`
+    svg{position:absolute;left:-3px;top:-2px;width:26px;height:32px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
+    i{position:absolute;left:-17px;top:-17px;width:34px;height:34px;border-radius:50%;background:#2F7A72;opacity:0}
+    b{position:absolute;left:22px;top:24px;padding:5px 11px;border-radius:4px 12px 12px 12px;background:#2F7A72;
+      color:#fff;font:600 14px/1.3 'Segoe UI',Arial,sans-serif;white-space:nowrap;box-shadow:0 3px 10px rgba(0,0,0,.25)}
+    b.esq{left:auto;right:8px;border-radius:12px 4px 12px 12px} b:empty{display:none}`);
+  raiz.adoptedStyleSheets = [estilo];
+  raiz.innerHTML = `<i></i><svg viewBox="0 0 26 32"><path d="M3 2v23l6-5.500 4 9 4.200-1.900-3.900-8.800H22z" fill="#fff"
+    stroke="#1C2B29" stroke-width="1.800" stroke-linejoin="round"/></svg><b></b>`;
+  m.style.transform = `translate(${innerWidth / 2}px, ${innerHeight / 2}px)`;
+  document.documentElement.append(m);
+  m.getBoundingClientRect();
+}
+const r = e.getBoundingClientRect(), dentro = (v, max) => Math.min(Math.max(v, 8), max - 40);
+const x = dentro(r.left + Math.min(r.width / 2, 60), innerWidth), y = dentro(r.top + r.height * .6, innerHeight);
+m.style.transition = `transform ${tempo}ms cubic-bezier(.3,.1,.2,1), opacity .2s`;
+m.style.opacity = 1;
+m.style.transform = `translate(${x}px, ${y}px)`;
+const balao = m.shadowRoot.querySelector('b');
+balao.textContent = legenda;
+balao.className = x > innerWidth - 220 ? 'esq' : '';
+setTimeout(() => m.shadowRoot.querySelector('i').animate(
+  [{opacity: .55, transform: 'scale(.2)'}, {opacity: 0, transform: 'scale(1.3)'}], 420), tempo);
+clearTimeout(window.autofixMouse);
+window.autofixMouse = setTimeout(() => { m.style.opacity = 0; }, 2500);
 """
 
 
@@ -165,6 +204,7 @@ class Automacao:
         self._thread = None
         self._parar = threading.Event()
         self._liberado = threading.Event()  # desligado = pausado
+        self.mostrar_mouse = True  # só com o Chrome à vista
         self.visao = None  # ligação que mostra o Chrome dentro do app
         self.estado = OCIOSO
         self.fichas = 0
@@ -234,6 +274,10 @@ class Automacao:
         """Posição em ETAPAS."""
         self._ao_evento("etapa", numero)
 
+    def _ficha(self, acao, *dados):
+        """O que aconteceu com a ficha atual, para a lista de fichas."""
+        self._ao_evento("ficha", (acao, *dados))
+
     def _foco(self, legenda):
         """O que o robô acabou de escrever ou clicar, para a tela mostrar."""
         self._ao_evento("foco", legenda)
@@ -283,14 +327,26 @@ class Automacao:
     # elemento e agir ficam dentro da mesma espera: se ele for trocado no meio,
     # _esperar ignora o erro e tudo é refeito com o elemento novo.
 
+    def _mouse(self, elemento, legenda="", rolar=JS_ROLAR):
+        """Leva o mouse até o elemento, só se houver alguém vendo o Chrome."""
+        if not (self.mostrar_mouse and self.visao and self.visao.visivel):
+            return False
+        try:
+            self._driver.execute_script(rolar + JS_MOUSE, elemento, legenda, 260)
+        except JavascriptException:  # é só enfeite: o trabalho continua sem ele
+            log.warning("Cursor não desenhado", exc_info=True)
+            self.mostrar_mouse = False
+            return False
+        self._dormir(0.32)
+        return True
+
     def _clicar(self, xpath, segundos=30, legenda=""):
         """Clique por JavaScript: funciona mesmo com algo cobrindo o botão."""
 
         def clicar(driver):
             elemento = driver.find_element(By.XPATH, xpath)
-            driver.execute_script(
-                JS_CLICAR, elemento
-            )
+            self._mouse(elemento, legenda)
+            driver.execute_script(JS_CLICAR, elemento)
             return True
 
         self._esperar(clicar, segundos)
@@ -303,6 +359,7 @@ class Automacao:
             elemento = EC.element_to_be_clickable((By.XPATH, xpath))(driver)
             if not elemento:
                 return False
+            self._mouse(elemento, legenda)
             elemento.click()
             return True
 
@@ -314,8 +371,11 @@ class Automacao:
             campo = driver.find_element(By.XPATH, xpath)
             if not campo.is_displayed():
                 return False
+            vendo = self._mouse(campo, legenda)
             campo.clear()
-            campo.send_keys(texto)
+            # Com alguém vendo, digita letra por letra.
+            for parte in texto if vendo else [texto]:
+                campo.send_keys(parte)
             return True
 
         self._esperar(escrever, segundos)
@@ -471,6 +531,7 @@ class Automacao:
                 if navegador_fechado(erro):
                     raise
                 self._dizer("erro", f"Ficha não concluída: {resumo(erro)}")
+                self._ficha("falhou", resumo(erro))
                 self._dizer(
                     "aviso",
                     "Volte para a lista de fichas no Chrome e clique em Continuar.",
@@ -527,9 +588,8 @@ class Automacao:
             botao = driver.find_element(
                 By.XPATH, f"{X_CORPO_LISTA}/tr[{indice + 1}]/td[12]//button"
             )
-            driver.execute_script(
-                JS_CLICAR + JS_ENDIREITAR, botao
-            )
+            self._mouse(botao, "Abrir ficha", JS_ROLAR + JS_ENDIREITAR)
+            driver.execute_script(JS_CLICAR + JS_ENDIREITAR, botao)
             self._foco("Abrir ficha")
             return lista[indice], indice, lista.count(lista[indice])
 
@@ -563,6 +623,7 @@ class Automacao:
         if parada:
             self._paradas[texto] = (self._paradas.get(texto, (0, 0))[0] + 1, iguais)
             self._dizer("info", "Esta ficha continua na lista. Passando para a seguinte.")
+            self._ficha("parada")
         elif texto in self._paradas:  # saiu uma igual às que ficaram paradas
             self._paradas[texto] = (self._paradas[texto][0], iguais - 1)
         if self._vezes >= 4:
@@ -594,6 +655,8 @@ class Automacao:
         self._etapa(0)
         self._dizer("info", f"Abrindo a ficha {self.fichas + 1}...")
         ficha = self._abrir_ficha()
+        colunas = ficha[0].split("|")  # as três últimas: equipamento, tipo e data
+        self._ficha("abrir", colunas[-3] or f"Ficha {self.fichas + 1}", colunas[-1])
         self._pagina_pronta()
         try:
             self._esperar(lambda d: d.find_elements(By.XPATH, X_TABELA + "/tr"))
@@ -619,6 +682,7 @@ class Automacao:
             if not corrigidas and self._driver.find_elements(By.XPATH, X_CANCELAR):
                 self._clicar(X_CANCELAR, legenda="Cancelar")
                 self._dizer("info", "Nada para preencher nesta ficha.")
+                self._ficha("salva", 0, time.monotonic() - aberta)
                 self._conferir_saida(*ficha, corrigidas, conteudo)
                 return
             raise FalhaFicha("não foi possível clicar em Salvar") from erro
@@ -626,6 +690,7 @@ class Automacao:
 
         self.fichas += 1
         self._contadores()
+        self._ficha("salva", corrigidas, time.monotonic() - aberta)
         self._dizer(
             "ok",
             f"Ficha {self.fichas} salva em {time.monotonic() - aberta:.0f} s "
@@ -703,6 +768,7 @@ class Automacao:
             return 0
 
         if not caixa.is_selected():
+            self._mouse(caixa, "Selecionar")
             caixa.click()
         for nome, xpath, valor in zip(NOMES, X_CAMPOS, valores):
             if valor is not None:
@@ -725,6 +791,9 @@ class Automacao:
                 f"Linha {indice + 1}: o portal não mostrou a alteração. Confira esta ficha.",
             )
 
+        self._ficha(
+            "valores", [(n, v) for n, v in zip(NOMES, valores) if v is not None]
+        )
         self.linhas += 1
         self._contadores()
         descricao = ", ".join(

@@ -4,9 +4,11 @@ import time
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from selenium import webdriver
+from selenium.common.exceptions import JavascriptException
 
 from autoficha import automacao
 from autoficha.automacao import Automacao, Dados
@@ -213,3 +215,24 @@ def test_ler_numero():
     casos = {"0": 0, " 1 2 ": 12, "0,00": 0, "3.5": 3.5, "": None, "abc": None, None: None}
     for texto, esperado in casos.items():
         assert automacao.ler_numero(texto) == esperado
+
+
+def test_cursor_so_com_o_chrome_a_vista_e_nunca_atrapalha():
+    class Pagina:
+        chamadas = 0
+
+        def execute_script(self, *_):
+            self.chamadas += 1
+            if self.chamadas == 2:
+                raise JavascriptException("o portal não deixou")
+
+    robo = Automacao(lambda *_: None)
+    robo._driver = Pagina()
+    robo.visao = SimpleNamespace(visivel=False)
+    assert not robo._mouse(None)  # em segundo plano
+    robo.visao.visivel = True
+    robo.mostrar_mouse = False
+    assert not robo._mouse(None) and robo._driver.chamadas == 0
+    robo.mostrar_mouse = True
+    assert robo._mouse(None) and robo._driver.chamadas == 1
+    assert not robo._mouse(None) and not robo.mostrar_mouse  # falhou: desliga e segue

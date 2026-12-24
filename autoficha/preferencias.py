@@ -7,7 +7,7 @@ from . import config
 
 log = logging.getLogger(__name__)
 
-PADRAO = {"segundo_plano": True}
+PADRAO = {"segundo_plano": True, "mostrar_mouse": True}
 
 
 def _arquivo():

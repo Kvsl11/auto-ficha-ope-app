@@ -14,6 +14,7 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 from . import VERSAO, atualizador, automacao, config, credenciais, preferencias, rede
+from .cartoes import CERTA, CORRIGIDA, FALHOU, Fichas
 from .palco import Etapas, Palco
 
 log = logging.getLogger(__name__)
@@ -302,7 +303,10 @@ class Janela(ctk.CTk):
             celula.grid(row=0, column=coluna, sticky="ew", padx=(0 if coluna == 0 else 10, 0))
             self.campos_valor.append(self._campo(celula, nome, width=80))
 
-        self.var_fundo = tk.BooleanVar(self, value=preferencias.carregar()["segundo_plano"])
+        escolhas = preferencias.carregar()
+        self.var_fundo = tk.BooleanVar(self, value=escolhas["segundo_plano"])
+        self.var_mouse = tk.BooleanVar(self, value=escolhas["mostrar_mouse"])
+        self.robo.mostrar_mouse = escolhas["mostrar_mouse"]
         self._chave(
             corpo, "Trabalhar em segundo plano", self.var_fundo, self._mudar_fundo
         ).pack(anchor="w", pady=(16, 0))
@@ -311,6 +315,9 @@ class Janela(ctk.CTk):
         )
         self.ajuda_fundo.pack(fill="x")
         self._explicar_fundo()
+        self._chave(
+            corpo, "Mostrar o cursor do robô no Chrome", self.var_mouse, self._mudar_mouse
+        ).pack(anchor="w", pady=(8, 0))
 
     def _montar_andamento(self, pai):
         """Fica no lugar do formulário enquanto o robô trabalha."""
@@ -423,7 +430,29 @@ class Janela(ctk.CTk):
         self.brilho = [0, 0]
         self.aceso = None  # [campo que acabou de ser escrito, quadros que faltam]
 
-        self.atividade = self._caixa_log(area, 14, PAINEL, 72)
+        self.atividade = ctk.CTkFrame(area, fg_color=PAINEL, corner_radius=14)
+        cabeca = ctk.CTkFrame(self.atividade, fg_color="transparent")
+        cabeca.pack(fill="x", padx=(18, 10), pady=(10, 4))
+        self.titulo_atividade = ctk.CTkLabel(
+            cabeca, text="Fichas", text_color=TEXTO, font=self._fonte(16, True)
+        )
+        self.titulo_atividade.pack(side="left")
+        self.botao_detalhes = ctk.CTkButton(
+            cabeca, text="Detalhes", width=96, height=32, corner_radius=8,
+            font=self._fonte(13, True), fg_color="transparent", text_color=VERDE,
+            hover_color=VERDE_CLARO, command=self._alternar_detalhes,
+        )
+        self.botao_detalhes.pack(side="right")
+        self.lista = Fichas(
+            self.atividade,
+            self._get_window_scaling(),
+            [self._fonte_tk(15, True), self._fonte_tk(13), self._fonte_tk(13, True)],
+            dict(fundo=PAINEL, trilho=BORDA, ativa=VERDE, ativa_clara=VERDE_CLARO,
+                 ativa_escura=VERDE_HOVER, texto=TEXTO, suave=SUAVE, erro=CORAL,
+                 erro_claro=CORAL_CLARO),
+        )
+        self.lista.pack(fill="both", expand=True, padx=(14, 8), pady=(0, 14))
+        self.registro = self._caixa_log(self.atividade, 14, PAINEL, 72)
         self.atividade.grid(row=3, column=0, columnspan=3, sticky="nsew", pady=(14, 0))
         self.palco = Palco(area, PAINEL, BORDA, self._fonte_tk(13, True))
         self._escrever_log("info", "Tudo pronto. O andamento aparece aqui.")
@@ -465,6 +494,18 @@ class Janela(ctk.CTk):
         self.registros.append(caixa)
         return caixa
 
+    def _alternar_detalhes(self):
+        """Troca os cartões das fichas pelo registro escrito, e vice-versa."""
+        detalhes = not self.registro.winfo_manager()
+        sai, entra = (self.lista, self.registro) if detalhes else (self.registro, self.lista)
+        sai.pack_forget()
+        entra.pack(fill="both", expand=True, padx=(14, 8), pady=(0, 14))
+        if detalhes:
+            self.update_idletasks()
+            self.registro.see("end")
+        self.titulo_atividade.configure(text="Registro" if detalhes else "Fichas")
+        self.botao_detalhes.configure(text="Voltar às fichas" if detalhes else "Detalhes")
+
     # ---- o Chrome ao vivo ----
 
     def _mudar_fundo(self):
@@ -473,6 +514,10 @@ class Janela(ctk.CTk):
         self._explicar_fundo()
         if self.visao and self.visao.visivel == ligado:
             self._alternar_chrome()
+
+    def _mudar_mouse(self):
+        self.robo.mostrar_mouse = self.var_mouse.get()
+        preferencias.salvar(mostrar_mouse=self.robo.mostrar_mouse)
 
     def _explicar_fundo(self):
         self.ajuda_fundo.configure(
@@ -621,6 +666,9 @@ class Janela(ctk.CTk):
             self._botao(corpo, "Pausar", self.robo.pausar, VERDE, "white").pack(
                 side="left", padx=(8, 0)
             )
+        self._chave(corpo, "Cursor", self.var_mouse, self._mudar_mouse).pack(
+            side="left", padx=(14, 6)
+        )
         self._botao(corpo, "Segundo plano", self._alternar_chrome).pack(
             side="left", padx=(8, 0)
         )
@@ -701,7 +749,11 @@ class Janela(ctk.CTk):
         else:
             self.botao_parar.pack(side="left", padx=(10, 0))
 
-        self.etapas.girando = estado == automacao.EXECUTANDO
+        self.etapas.girando = self.lista.girando = estado == automacao.EXECUTANDO
+        if estado == automacao.ABRINDO:
+            self.lista.limpar()
+        elif ocioso:
+            self.lista.terminar(FALHOU, "Interrompida")
         if estado in (automacao.OCIOSO, automacao.ABRINDO, automacao.AGUARDANDO):
             self.rotulo_ficha.configure(text="Entrando no portal")
             self.etapas.ir_para(None)
@@ -732,6 +784,7 @@ class Janela(ctk.CTk):
         """Põe na fila; _digitar escreve aos poucos, sem travar a janela."""
         if nivel == "aviso":
             self.aviso = texto
+        self.lista.dizer(texto)
         self.fila_log.append((nivel, f"{datetime.now():%H:%M:%S}", texto))
 
     def _digitar(self):
@@ -767,6 +820,7 @@ class Janela(ctk.CTk):
         if self._quadro % 2 == 0:
             self._desenhar_sinal()
             self.etapas.animar()
+            self.lista.animar()
         if self.visao and self.palco.winfo_viewable() and self._quadro % 2 == 0:
             self.palco.atualizar()
             self.palco.mostrar_lista()
@@ -943,7 +997,31 @@ class Janela(ctk.CTk):
                 valor.configure(text="-")
         self.etapas.ir_para(numero)
 
+    def _ao_ficha(self, valor):
+        acao, *dados = valor
+        if acao == "abrir":
+            self.lista.abrir(*dados)
+        elif acao == "valores":
+            self.lista.mudar(valores=dados[0])
+        elif acao == "falhou":
+            self.lista.terminar(FALHOU, f"Não concluída: {dados[0]}")
+        elif acao == "parada":
+            ficha = self.lista.fichas[-1]
+            self.lista.mudar(texto=ficha["texto"] + ", continua na lista")
+        elif acao == "salva":
+            linhas, segundos = dados
+            if linhas:
+                texto = f"{linhas} {'correção' if linhas == 1 else 'correções'} em {segundos:.0f} s"
+                self.lista.terminar(CORRIGIDA, texto)
+            else:
+                self.lista.terminar(CERTA, "Já estava certa")
+
     def _ao_foco(self, valor):
+        if valor and self.robo.estado == automacao.EXECUTANDO:
+            nome = valor.partition(" ")[0]
+            fazendo = "Escrevendo" if nome in self.escritos else "Clicando em"
+            if self.lista.fichas and self.lista.fichas[-1]["estado"] == "aberta":
+                self.lista.mudar(texto=f"{fazendo} {valor}")
         nome, _, numero = valor.partition(" ")
         if nome in self.escritos:
             self.rotulo_acao.configure(text=f"Escrevendo {valor}")
