@@ -19,8 +19,8 @@ if sys.platform == "win32":
                     vi.StringTable(
                         "041604B0",
                         [
-                            vi.StringStruct("FileDescription", "AUTO. FICHA - OPE"),
-                            vi.StringStruct("ProductName", "AUTO. FICHA - OPE"),
+                            vi.StringStruct("FileDescription", "Autofix OPE"),
+                            vi.StringStruct("ProductName", "Autofix OPE"),
                             vi.StringStruct("FileVersion", versao),
                             vi.StringStruct("ProductVersion", versao),
                             vi.StringStruct("OriginalFilename", "AutoFichaOPE.exe"),
@@ -57,5 +57,5 @@ if sys.platform == "darwin":
         icon="recursos/icone.png",
         bundle_identifier="io.github.kvsl11.autofichaope",
         version=versao,
-        info_plist={"CFBundleDisplayName": "AUTO. FICHA - OPE", "NSHighResolutionCapable": True},
+        info_plist={"CFBundleDisplayName": "Autofix OPE", "NSHighResolutionCapable": True},
     )

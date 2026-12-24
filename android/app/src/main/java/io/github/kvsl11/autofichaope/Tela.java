@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -58,6 +59,9 @@ import java.util.Locale;
 
 /** Tela única: formulário enquanto parado; portal e andamento durante a execução. */
 public class Tela extends Activity implements Vigia.Ouvinte {
+    private static final int[] ETAPAS = {R.id.etapa0, R.id.etapa1, R.id.etapa2, R.id.etapa3};
+    private static final int[] ESCRITOS = {R.id.escrito0, R.id.escrito1, R.id.escrito2};
+    private static final String[] NOMES = {"Fazenda", "Zona", "Talhão"};
     private static final Uri PORTAL = Uri.parse(BuildConfig.PORTAL);
 
     private final Handler relogio = new Handler(Looper.getMainLooper());
@@ -135,6 +139,7 @@ public class Tela extends Activity implements Vigia.Ouvinte {
             }
         });
         findViewById(R.id.ajustar).setOnClickListener(v -> ajustarValores());
+        findViewById(R.id.ver_portal).setOnClickListener(v -> telaCheia(true));
         findViewById(R.id.expandir).setOnClickListener(v -> telaCheia(!cheia));
         findViewById(R.id.girar).setOnClickListener(v -> {
             boolean deitada = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
@@ -229,6 +234,7 @@ public class Tela extends Activity implements Vigia.Ouvinte {
         fila.clear();
         digitando = "";
         mudarEstado("abrindo");
+        mostrarEtapa(-1);
         registrar("info", "Acessando o portal...");
         abrirPortal();
     }
@@ -370,6 +376,12 @@ public class Tela extends Activity implements Vigia.Ouvinte {
                 linhas = valor.getJSONArray(0).getInt(1);
                 mostrarNumeros();
                 break;
+            case "etapa":
+                mostrarEtapa(valor.getInt(0));
+                break;
+            case "foco":
+                mostrarAcao(valor.getString(0));
+                break;
             case "alerta":
                 avisar(valor.getString(0));
                 break;
@@ -437,6 +449,41 @@ public class Tela extends Activity implements Vigia.Ouvinte {
         }, 1000);
     }
 
+    /** Etapa da ficha atual; -1 quando ainda não há ficha. */
+    private void mostrarEtapa(int atual) {
+        TextView titulo = findViewById(R.id.ficha_atual);
+        if (atual < 0) titulo.setText("Entrando no portal");
+        if (atual <= 0) {
+            ((TextView) findViewById(R.id.acao)).setText("");
+            for (int id : ESCRITOS) ((TextView) findViewById(id)).setText("-");
+        }
+        if (atual == 0) titulo.setText("Ficha " + (fichas + 1));
+        for (int i = 0; i < ETAPAS.length; i++) {
+            TextView t = findViewById(ETAPAS[i]);
+            t.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                    i < atual ? R.drawable.etapa_feita : i == atual ? R.drawable.etapa_agora : R.drawable.etapa_falta, 0, 0, 0);
+            t.setTextColor(getColor(i == atual ? R.color.verde : i < atual ? R.color.texto : R.color.apagado));
+            t.setTypeface(null, i == atual ? Typeface.BOLD : Typeface.NORMAL);
+            if (i == atual) {
+                t.setTranslationX(-12 * getResources().getDisplayMetrics().density);
+                t.animate().translationX(0).setDuration(250);
+            }
+        }
+    }
+
+    /** O que o robô acabou de escrever ("Zona 2") ou clicar ("Salvar"). */
+    private void mostrarAcao(String legenda) {
+        TextView acao = findViewById(R.id.acao);
+        for (int i = 0; i < NOMES.length; i++) {
+            if (legenda.startsWith(NOMES[i] + " ")) {
+                acao.setText("Escrevendo " + legenda);
+                mostrarNumero(ESCRITOS[i], legenda.substring(NOMES[i].length() + 1), true);
+                return;
+            }
+        }
+        acao.setText("Tocando em " + legenda);
+    }
+
     private void telaCheia(boolean ligar) {
         cheia = ligar;
         if (!ligar) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
@@ -450,6 +497,7 @@ public class Tela extends Activity implements Vigia.Ouvinte {
         findViewById(R.id.topo).setVisibility(parado ? View.VISIBLE : View.GONE);
         findViewById(R.id.resumo).setVisibility(cheia ? View.GONE : View.VISIBLE);
         findViewById(R.id.rolagem).setVisibility(robo && !cheia ? View.VISIBLE : View.GONE);
+        findViewById(R.id.dados).setVisibility(robo && !cheia ? View.VISIBLE : View.GONE);
         findViewById(R.id.barra).setVisibility(robo ? View.VISIBLE : View.GONE);
         findViewById(R.id.linha_cheia).setVisibility(cheia ? View.VISIBLE : View.GONE);
         findViewById(R.id.girar).setVisibility(cheia ? View.VISIBLE : View.GONE);

@@ -1,4 +1,4 @@
-# AUTO. FICHA - OPE
+# Autofix OPE
 
 Preenche as fichas do operador no portal. É um único programa, sem Python, sem
 `.bat` e sem permissão de administrador. O computador só precisa ter o Google Chrome.
@@ -37,9 +37,9 @@ conseguem baixar as atualizações.
 ## Segundo plano
 
 Com "Trabalhar em segundo plano" ligado (o padrão), a janela do Chrome fica fora da área
-visível e o app mostra a página ao vivo (`autoficha/visao.py` e `autoficha/palco.py`). Na
-hora dos filtros a página se amplia e recebe o mouse e o teclado. "Ver o Chrome" traz a
-janela de volta a qualquer momento.
+visível e o app mostra só os dados do que está sendo preenchido. Na hora dos filtros a
+página aparece dentro do app e recebe o mouse e o teclado (`autoficha/visao.py` e
+`autoficha/palco.py`). "Ver o Chrome" abre a janela em tela cheia, sem o app em volta.
 
 ## Android
 

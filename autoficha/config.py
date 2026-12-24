@@ -5,8 +5,10 @@ import platform
 import sys
 from pathlib import Path
 
+# Usado em arquivos, pasta e links de download: mudar quebraria as atualizações.
 NOME = "AutoFichaOPE"
-TITULO = "AUTO. FICHA - OPE"
+TITULO = "Autofix OPE"
+TITULO_ANTIGO = "AUTO. FICHA - OPE"  # até a versão 5.4
 
 WINDOWS = sys.platform == "win32"
 MAC = sys.platform == "darwin"

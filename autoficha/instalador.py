@@ -50,13 +50,25 @@ def instalar():
     return destino
 
 
+def _salvar_atalho(shell, pasta, exe):
+    caminho = Path(shell.SpecialFolders(pasta)) / f"{config.TITULO}.lnk"
+    atalho = shell.CreateShortcut(str(caminho))
+    atalho.TargetPath = str(exe)
+    atalho.WorkingDirectory = str(Path(exe).parent)
+    atalho.IconLocation = f"{exe},0"
+    atalho.Save()
+
+
+def _desktop_linux():
+    return Path.home() / ".local" / "share" / "applications" / f"{config.NOME}.desktop"
+
+
 def _criar_atalho_linux(exe):
-    pasta = Path.home() / ".local" / "share" / "applications"
     icone = Path(exe).with_name("icone.png")
     try:
-        pasta.mkdir(parents=True, exist_ok=True)
+        _desktop_linux().parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(config.recurso("icone.png"), icone)
-        (pasta / f"{config.NOME}.desktop").write_text(
+        _desktop_linux().write_text(
             "[Desktop Entry]\nType=Application\n"
             f'Name={config.TITULO}\nExec="{exe}"\nIcon={icone}\n'
             "Terminal=false\nCategories=Office;\n",
@@ -64,6 +76,39 @@ def _criar_atalho_linux(exe):
         )
     except OSError:
         log.exception("Não foi possível criar o atalho")
+
+
+def _tirar_atalho_antigo(shell, pasta, exe):
+    """Apaga o atalho com o nome antigo, se for deste app. Diz se apagou."""
+    antigo = Path(shell.SpecialFolders(pasta)) / f"{config.TITULO_ANTIGO}.lnk"
+    if not antigo.exists():
+        return False
+    alvo = shell.CreateShortcut(str(antigo)).TargetPath
+    if os.path.normcase(alvo) != os.path.normcase(str(exe)):
+        return False
+    antigo.unlink()
+    return True
+
+
+def renomear_atalhos(exe):
+    """Depois de atualizar: troca o atalho com o nome antigo pelo novo.
+
+    Quem apagou o atalho não ganha outro.
+    """
+    if config.WINDOWS:
+        try:
+            import pythoncom
+            import win32com.client
+
+            pythoncom.CoInitialize()
+            shell = win32com.client.Dispatch("WScript.Shell")
+            for pasta in ("Desktop", "Programs"):
+                if _tirar_atalho_antigo(shell, pasta, exe):
+                    _salvar_atalho(shell, pasta, exe)
+        except Exception:
+            log.exception("Não foi possível renomear os atalhos")
+    elif not config.MAC and _desktop_linux().exists():
+        _criar_atalho_linux(exe)
 
 
 def criar_atalhos(exe):
@@ -79,11 +124,7 @@ def criar_atalhos(exe):
         pythoncom.CoInitialize()
         shell = win32com.client.Dispatch("WScript.Shell")
         for pasta in ("Desktop", "Programs"):
-            caminho = Path(shell.SpecialFolders(pasta)) / f"{config.TITULO}.lnk"
-            atalho = shell.CreateShortcut(str(caminho))
-            atalho.TargetPath = str(exe)
-            atalho.WorkingDirectory = str(Path(exe).parent)
-            atalho.IconLocation = f"{exe},0"
-            atalho.Save()
+            _tirar_atalho_antigo(shell, pasta, exe)
+            _salvar_atalho(shell, pasta, exe)
     except Exception:  # atalho é conveniência: nunca impede o uso do app
         log.exception("Não foi possível criar os atalhos")

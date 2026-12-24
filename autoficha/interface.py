@@ -92,6 +92,7 @@ class Janela(ctk.CTk):
         self.ampliado = False
         self.tamanho_antes = None
         self.flutuante = None
+        self.estado_janela = None  # guardado enquanto o app sai da frente
         self.lugar_flutuante = None  # onde o usuário arrastou
         self.registros = []  # caixas onde o log é escrito
 
@@ -208,7 +209,7 @@ class Janela(ctk.CTk):
         marca = ctk.CTkFrame(corpo, fg_color="transparent")
         marca.pack(fill="x")
         ctk.CTkLabel(
-            marca, text="Auto Ficha OPE", text_color=TEXTO, font=self._fonte(20, True)
+            marca, text=config.TITULO, text_color=TEXTO, font=self._fonte(20, True)
         ).pack(side="left")
         self.rotulo_versao = ctk.CTkLabel(
             marca, text=f"Versão {VERSAO}", text_color=APAGADO, font=self._fonte(12)
@@ -327,8 +328,28 @@ class Janela(ctk.CTk):
             dict(fundo=PAINEL, trilho=BORDA, ativa=VERDE, texto=TEXTO, apagado=APAGADO),
         )
         self.etapas.pack(fill="x")
-        self.acoes = self._caixa_log(self.andamento, 13, CAIXA, 62)
-        self.acoes.pack(fill="both", expand=True, pady=(14, 0))
+        # A ficha de agora: os três campos acendem conforme o robô escreve.
+        self.rotulo_acao = ctk.CTkLabel(
+            self.andamento, text="", text_color=SUAVE, font=self._fonte(14), height=24, anchor="w"
+        )
+        self.rotulo_acao.pack(fill="x", pady=(22, 6))
+        grade = ctk.CTkFrame(self.andamento, fg_color="transparent")
+        grade.pack(fill="x")
+        self.escritos = {}
+        for coluna, nome in enumerate(automacao.NOMES):
+            grade.grid_columnconfigure(coluna, weight=1, uniform="escrito")
+            quadro = ctk.CTkFrame(
+                grade, fg_color=CAIXA, corner_radius=12, border_width=2, border_color=CAIXA
+            )
+            quadro.grid(row=0, column=coluna, sticky="ew", padx=(0 if coluna == 0 else 10, 0))
+            ctk.CTkLabel(
+                quadro, text=nome, text_color=SUAVE, font=self._fonte(12), height=18
+            ).pack(padx=8, pady=(10, 0))
+            valor = ctk.CTkLabel(
+                quadro, text="-", text_color=TEXTO, font=self._fonte(22, True), height=32, width=80
+            )
+            valor.pack(padx=8, pady=(0, 10))
+            self.escritos[nome] = (quadro, valor)
 
     def _titulo(self, pai, texto, acima):
         ctk.CTkLabel(
@@ -350,7 +371,7 @@ class Janela(ctk.CTk):
         self.botao_continuar_topo = self._botao(
             botoes, "Continuar", self._continuar, VERDE, "white"
         )
-        self.botao_ampliar = self._botao(botoes, "Ampliar", self._alternar_ampliado)
+        self.botao_ampliar = self._botao(botoes, "Mudar valores", self._alternar_ampliado)
         self.botao_ver = self._botao(botoes, "Ver o Chrome", self._alternar_chrome)
         # O sinal pulsa enquanto o robô trabalha.
         lado = int(44 * self._get_window_scaling())
@@ -399,10 +420,11 @@ class Janela(ctk.CTk):
             self.valores.append(valor)
         self.numeros = (0, 0)
         self.brilho = [0, 0]
+        self.aceso = None  # [campo que acabou de ser escrito, quadros que faltam]
 
         self.atividade = self._caixa_log(area, 14, PAINEL, 72)
         self.atividade.grid(row=3, column=0, columnspan=3, sticky="nsew", pady=(14, 0))
-        self.palco = Palco(area, VERDE, PAINEL, BORDA, self._fonte_tk(13, True))
+        self.palco = Palco(area, PAINEL, BORDA, self._fonte_tk(13, True))
         self._escrever_log("info", "Tudo pronto. O andamento aparece aqui.")
         self._atualizar_numeros()
 
@@ -453,7 +475,7 @@ class Janela(ctk.CTk):
 
     def _explicar_fundo(self):
         self.ajuda_fundo.configure(
-            text="Ligado: você acompanha tudo por esta janela."
+            text="Ligado: o Chrome só aparece se você pedir."
             if self.var_fundo.get()
             else "Desligado: o Chrome abre em tela cheia."
         )
@@ -471,7 +493,7 @@ class Janela(ctk.CTk):
 
     def _ampliar(self, ampliar):
         """A página toma a janela toda, para dar espaço de colocar os filtros."""
-        ampliar = ampliar and self.visao is not None
+        ampliar = ampliar and self.visao is not None and not self.visao.visivel
         if ampliar != self.ampliado:
             self.ampliado = ampliar
             if ampliar and self.state() == "normal":
@@ -486,6 +508,8 @@ class Janela(ctk.CTk):
     def _arrumar(self):
         """Mostra as partes da janela que fazem sentido agora."""
         estado, vendo = self.robo.estado, self.visao is not None
+        # A página só entra no app na hora de filtrar.
+        com_pagina = vendo and estado == automacao.AGUARDANDO and not self.visao.visivel
         trabalhando = estado in (automacao.ABRINDO, automacao.EXECUTANDO, automacao.PARANDO)
         sua_vez = estado in (automacao.PAUSADO, automacao.AGUARDANDO)
 
@@ -506,24 +530,41 @@ class Janela(ctk.CTk):
             else:
                 parte.grid()
         if vendo:
+            self.visao.fazer(self.visao.transmitir, com_pagina)
+        if com_pagina:
             self.atividade.grid_remove()
             self.palco.grid(row=3, column=0, columnspan=3, sticky="nsew", pady=(14, 0))
         else:
             self.palco.grid_remove()
             self.atividade.grid()
-        self.palco.liberar(vendo and sua_vez)
+        self.palco.liberar(com_pagina)
 
-        self.botao_ampliar.configure(text="Reduzir" if self.ampliado else "Ampliar")
+        self.botao_ampliar.configure(text="Mudar valores" if self.ampliado else "Voltar à página")
         for botao, usar in (
             (self.botao_ver, vendo),
-            (self.botao_ampliar, vendo),
+            (self.botao_ampliar, com_pagina),
             (self.botao_continuar_topo, self.ampliado and sua_vez),
             (self.botao_parar_topo, self.ampliado and estado != automacao.PARANDO),
         ):
             botao.pack_forget()
             if usar:
                 botao.pack(side="left", padx=(8, 0))
-        self._mostrar_flutuante(vendo and bool(self.visao.visivel))
+        chrome_visivel = vendo and bool(self.visao.visivel)
+        self._mostrar_flutuante(chrome_visivel)
+        self._sumir(chrome_visivel)
+
+    def _sumir(self, sumir):
+        """Com o Chrome à vista, o app sai da frente; só a barra flutuante fica."""
+        if sumir and self.estado_janela is None:
+            self.estado_janela = self.state()
+            self.withdraw()
+        elif not sumir and self.estado_janela is not None:
+            antes, self.estado_janela = self.estado_janela, None
+            self.deiconify()
+            if antes == "zoomed":
+                self.state("zoomed")
+            self.lift()
+            self.focus_force()
 
     def _mostrar_flutuante(self, mostrar):
         """Com o Chrome em tela cheia, uma barra por cima dele traz os controles."""
@@ -543,6 +584,11 @@ class Janela(ctk.CTk):
             corpo, text=texto, text_color=cor, font=self._fonte(15, True), cursor="fleur"
         )
         rotulo.pack(side="left", padx=(18, 10), pady=12)
+        if estado == automacao.AGUARDANDO:
+            ctk.CTkLabel(
+                corpo, text=self.aviso, text_color=SUAVE, font=self._fonte(13),
+                wraplength=360, justify="left",
+            ).pack(side="left", padx=(0, 8), pady=10)
         if estado in (automacao.PAUSADO, automacao.AGUARDANDO):
             self._botao(corpo, "Continuar", self._continuar, VERDE, "white").pack(
                 side="left", padx=(8, 0)
@@ -552,6 +598,9 @@ class Janela(ctk.CTk):
                 side="left", padx=(8, 0)
             )
         self._botao(corpo, "Segundo plano", self._alternar_chrome).pack(
+            side="left", padx=(8, 0)
+        )
+        self._botao(corpo, "Parar", self.robo.parar, CORAL_CLARO, CORAL).pack(
             side="left", padx=(8, 12)
         )
         barra.update_idletasks()
@@ -694,11 +743,15 @@ class Janela(ctk.CTk):
         if self._quadro % 2 == 0:
             self._desenhar_sinal()
             self.etapas.animar()
-        if self.visao and self.palco.winfo_viewable():
-            if self._quadro % 3 == 0:
-                self.palco.atualizar()
-                self.palco.mostrar_lista()
-            self.palco.mover_cursor()
+        if self.visao and self.palco.winfo_viewable() and self._quadro % 2 == 0:
+            self.palco.atualizar()
+            self.palco.mostrar_lista()
+            self.palco.atualizar_ponteiro()
+        if self.aceso:
+            self.aceso[1] -= 1
+            if self.aceso[1] == 0:
+                self.aceso[0].configure(border_color=CAIXA)
+                self.aceso = None
         if self._quadro % 16 == 0:
             aceso = self.digitando or self._quadro % 32 == 0
             for caixa in self.registros:
@@ -788,6 +841,7 @@ class Janela(ctk.CTk):
         dados = self._dados()
         problema = automacao.validar_valores(dados)
         if problema:
+            self._sumir(False)
             messagebox.showwarning(config.TITULO, problema, parent=self)
             return
         self.robo.continuar(dados)
@@ -854,19 +908,27 @@ class Janela(ctk.CTk):
         """O Chrome acabou de aparecer ou de ir para o segundo plano."""
         if not self.visao:
             return
-        escondido = not self.visao.visivel
-        self._ampliar(escondido and self.robo.estado == automacao.AGUARDANDO)
-        if escondido:
-            self.deiconify()
-            self.lift()
+        self._ampliar(self.robo.estado == automacao.AGUARDANDO)
 
     def _ao_etapa(self, numero):
         if numero == 0:
             self.rotulo_ficha.configure(text=f"Ficha {self.robo.fichas + 1}")
+            for _quadro, valor in self.escritos.values():
+                valor.configure(text="-")
         self.etapas.ir_para(numero)
 
     def _ao_foco(self, valor):
-        self.palco.apontar(*valor)
+        nome, _, numero = valor.partition(" ")
+        if nome in self.escritos:
+            self.rotulo_acao.configure(text=f"Escrevendo {valor}")
+            quadro, rotulo = self.escritos[nome]
+            rotulo.configure(text=numero)
+            if self.aceso:
+                self.aceso[0].configure(border_color=CAIXA)
+            quadro.configure(border_color=VERDE)
+            self.aceso = [quadro, 14]
+        elif valor:
+            self.rotulo_acao.configure(text=f"Clicando em {valor}")
 
     def _ao_contadores(self, valor):
         for i, (antes, agora) in enumerate(zip(self.numeros, valor)):
@@ -877,6 +939,7 @@ class Janela(ctk.CTk):
         self._atualizar_numeros()
 
     def _ao_alerta(self, texto):
+        self._sumir(False)
         self.deiconify()
         self.lift()
         messagebox.showerror(config.TITULO, texto, parent=self)

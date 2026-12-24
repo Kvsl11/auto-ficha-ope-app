@@ -14,6 +14,7 @@ PAGINA = """data:text/html,<body style="margin:0">
 <input id="a" style="position:absolute;left:100px;top:100px;width:300px;height:40px">
 <select id="s" style="position:absolute;left:100px;top:200px;width:300px;height:40px"
  onchange="document.title=this.value"><option>um</option><option>dois</option></select>
+<a href="about:blank" style="position:absolute;left:100px;top:300px;font-size:40px">Link</a>
 <h1 id="h">0</h1><script>let n=0;setInterval(()=>h.textContent=n++,50)</script>"""
 
 
@@ -37,6 +38,7 @@ def chrome():
         driver.capabilities["goog:chromeOptions"]["debuggerAddress"],
         driver.current_window_handle,
     )
+    vista.transmitir(True)
     yield driver, vista
     vista.fechar()
     driver.quit()
@@ -72,6 +74,7 @@ def test_mouse_teclado_e_lista(chrome):
     vista.selecionar_tudo()
     vista.colar("ação")
     ate(lambda: driver.execute_script("return a.value") == "ação")
+    assert [vista.ponteiro(150, y) for y in (120, 320, 420)] == ["text", "pointer", "default"]
     assert vista.opcoes(150, 120) is None
     assert vista.opcoes(150, 220) == [["um", "dois"], 0]
     vista.escolher(150, 220, 1)
@@ -102,6 +105,16 @@ def test_janela_do_app_em_segundo_plano(monkeypatch, tmp_path):
         "return [r.left + r.width / 2, r.top + r.height / 2]"
     )
     x, y = map(round, app.palco._para_tela(x, y))
+
+    def mexer():
+        app.palco.event_generate("<Motion>", x=x, y=y)
+        app.update()
+
+    # O ponteiro do app acompanha o que a página pede naquele ponto.
+    estilo = "document.getElementById('filtrar').style.cursor = arguments[0]"
+    for css, esperado in (("text", "xterm"), ("pointer", "hand2"), ("", "arrow")):
+        robo._driver.execute_script(estilo, css)
+        ate(lambda: app.palco.cget("cursor") == esperado, 10, mexer)
     app.palco.event_generate("<ButtonPress-1>", x=x, y=y)
     app.palco.event_generate("<ButtonRelease-1>", x=x, y=y)
     linhas = "return document.querySelectorAll('#maintable tr').length"
@@ -109,10 +122,11 @@ def test_janela_do_app_em_segundo_plano(monkeypatch, tmp_path):
 
     app._continuar()
     ate(lambda: not app.ampliado and app.andamento.winfo_manager(), 10, app.update)
+    assert not app.palco.winfo_manager()  # em segundo plano, nada do Chrome
     app._alternar_chrome()
-    ate(lambda: app.flutuante, 15, app.update)
+    ate(lambda: app.flutuante and app.state() == "withdrawn", 15, app.update)
     app._alternar_chrome()
-    ate(lambda: not app.flutuante, 15, app.update)
+    ate(lambda: not app.flutuante and app.state() != "withdrawn", 15, app.update)
     ate(lambda: robo.estado == automacao.AGUARDANDO, 60, app.update)
     assert robo._driver.execute_script("return salvas") == [[[7, 8, 9]] * 3] * 2
 

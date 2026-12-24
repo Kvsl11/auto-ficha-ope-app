@@ -1,4 +1,4 @@
-"""Peças da tela que mostram o robô trabalhando: a página ao vivo e as etapas."""
+"""Peças da tela: a página do Chrome, na hora dos filtros, e as etapas da ficha."""
 
 import io
 import math
@@ -6,19 +6,32 @@ import tkinter as tk
 
 from PIL import Image, ImageTk
 
-SETA = (0, 0, 0, 17, 4, 13, 7, 20, 10, 19, 7, 12, 13, 12)
 CTRL = 0x4
+# ponteiro da página (CSS): ponteiro do tkinter; os outros viram a flecha
+PONTEIROS = {
+    "text": "xterm",
+    "pointer": "hand2",
+    "wait": "watch",
+    "progress": "watch",
+    "crosshair": "crosshair",
+    "move": "fleur",
+    "grab": "fleur",
+    "grabbing": "fleur",
+    "col-resize": "sb_h_double_arrow",
+    "ew-resize": "sb_h_double_arrow",
+    "row-resize": "sb_v_double_arrow",
+    "ns-resize": "sb_v_double_arrow",
+}
 
 
 class Palco(tk.Canvas):
-    """A página do Chrome ao vivo, com o cursor do robô por cima.
+    """A página do Chrome dentro do app.
 
     Enquanto `livre`, o mouse e o teclado do usuário vão para a página.
     """
 
-    def __init__(self, pai, cor, fundo, borda, fonte):
+    def __init__(self, pai, fundo, borda, fonte):
         super().__init__(pai, bg=fundo, highlightthickness=0, bd=0, takefocus=True)
-        self.cor = cor
         self.borda = borda
         self.fonte = fonte
         self.visao = None
@@ -27,14 +40,9 @@ class Palco(tk.Canvas):
         self._foto = None
         self._area = (0, 0, 1, 1)  # x, y e tamanho da imagem no palco
         self._refazer = False
-        self._cursor = None  # onde o cursor está, em pontos da página
-        self._destino = None
-        self._legenda = ""
-        self._onda = 0
-        self._resta = 0
 
         self.bind("<Configure>", lambda _e: setattr(self, "_refazer", True))
-        self.bind("<Motion>", lambda e: self._mouse(e, "mover"))
+        self.bind("<Motion>", self._mover)
         self.bind("<ButtonPress-1>", self._apertar)
         self.bind("<B1-Motion>", lambda e: self._mouse(e, "arrastar"))
         self.bind("<Double-Button-1>", lambda e: self._apertar(e, 2))
@@ -45,27 +53,21 @@ class Palco(tk.Canvas):
         self.bind("<Button-5>", lambda e: self._mouse(e, "rolar", 0, 100))
         self.bind("<Key>", self._tecla)
         self._vezes = 1
+        self._mouse_em = None  # último evento com o mouse sobre o palco
+        self._ponteiro = "default"  # o que a página pediu
+        self._perguntando = False
+        self.bind("<Leave>", lambda _e: setattr(self, "_mouse_em", None))
 
     def ligar(self, visao):
         self.visao = visao
-        self._quadro = self._foto = self._cursor = self._destino = None
+        self._perguntando = False
+        self._quadro = self._foto = None
         self.delete("all")
 
     def liberar(self, livre):
         self.livre = livre
-        self.configure(cursor="hand2" if livre else "arrow")
-        if livre:
-            self._destino = self._cursor = None
-            self.delete("robo")
-
-    def apontar(self, x, y, legenda):
-        """O cursor do robô vai até este ponto da página."""
-        if self._cursor is None:
-            self._cursor = (x, y + 60)
-        self._destino = (x, y)
-        self._legenda = legenda
-        self._onda = 0
-        self._resta = 60
+        if not livre:
+            self.configure(cursor="arrow")
 
     # ---- desenho, chamado pela animação da janela ----
 
@@ -76,6 +78,28 @@ class Palco(tk.Canvas):
         if self._quadro and (novo or self._refazer):
             self._refazer = False
             self._desenhar_pagina()
+
+    def atualizar_ponteiro(self):
+        """Pergunta à página qual ponteiro cabe onde o mouse está."""
+        if not self.livre:
+            return
+        novo = PONTEIROS.get(self._ponteiro, "arrow")
+        if self.cget("cursor") != novo:
+            self.configure(cursor=novo)
+        ponto = self._mouse_em and self._ponto(self._mouse_em)
+        if not ponto:
+            self._ponteiro = "default"
+        elif not self._perguntando:
+            self._perguntando = True
+            visao = self.visao
+
+            def perguntar():
+                try:
+                    self._ponteiro = visao.ponteiro(*ponto) or "default"
+                finally:
+                    self._perguntando = False
+
+            visao.fazer(perguntar)
 
     def _desenhar_pagina(self):
         imagem, largura, altura = self._quadro
@@ -95,40 +119,6 @@ class Palco(tk.Canvas):
             x - 1, y - 1, x + medida[0], y + medida[1], outline=self.borda, tags="pagina"
         )
         self.tag_lower("pagina")
-
-    def mover_cursor(self):
-        if self._destino is None or self._quadro is None:
-            return
-        self.delete("robo")
-        if self._resta <= 0:
-            return
-        self._resta -= 1
-        self._cursor = tuple(
-            a + (b - a) * 0.45 for a, b in zip(self._cursor, self._destino)
-        )
-        px, py = self._para_tela(*self._destino)
-        self._onda += 1
-        if self._onda <= 14:  # onda do clique
-            raio = 6 + self._onda * 2
-            self.create_oval(
-                px - raio, py - raio, px + raio, py + raio,
-                outline=self.cor, width=max(1, 4 - self._onda // 4), tags="robo",
-            )
-        x, y = self._para_tela(*self._cursor)
-        pontos = [v + (x if i % 2 == 0 else y) for i, v in enumerate(SETA)]
-        self.create_polygon(pontos, fill=self.cor, outline="white", width=1.5, tags="robo")
-        if self._legenda:
-            # Perto da borda direita, a legenda vai para o outro lado do cursor.
-            direita = x < self.winfo_width() * 0.7
-            texto = self.create_text(
-                x + 24 if direita else x - 14, y + 26, text=self._legenda, fill="white",
-                font=self.fonte, anchor="w" if direita else "e", tags="robo",
-            )
-            a, b, c, d = self.bbox(texto)
-            fundo = self.create_rectangle(
-                a - 8, b - 4, c + 8, d + 4, fill=self.cor, outline="", tags="robo"
-            )
-            self.tag_raise(texto, fundo)
 
     def _para_tela(self, x, y):
         _, largura, altura = self._quadro
@@ -150,6 +140,10 @@ class Palco(tk.Canvas):
         ponto = self._ponto(evento)
         if ponto:
             self.visao.fazer(getattr(self.visao, acao), *ponto, *mais)
+
+    def _mover(self, evento):
+        self._mouse_em = evento
+        self._mouse(evento, "mover")
 
     def _rolar(self, evento):
         # No Windows cada passo vale 120; no Mac, 1.

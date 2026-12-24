@@ -1,4 +1,4 @@
-"""Mostra o Chrome ao vivo dentro do app e repassa o mouse e o teclado.
+"""Mostra a página do Chrome dentro do app e repassa o mouse e o teclado.
 
 Usa uma ligação própria com o Chrome (DevTools), separada da do robô, para uma
 nunca esperar pela outra. É ela também que esconde e mostra a janela do Chrome.
@@ -12,6 +12,8 @@ import threading
 import urllib.request
 
 import websocket
+
+from . import config
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +49,44 @@ TECLAS = {
 }
 
 
+def _janela_escondida():
+    """No Windows, a janela do Chrome que está fora da tela."""
+    if not config.WINDOWS:
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    user32, achadas = ctypes.WinDLL("user32"), []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def olhar(janela, _):
+        classe, lugar = ctypes.create_unicode_buffer(64), wintypes.RECT()
+        user32.GetClassNameW(wintypes.HWND(janela), classe, 64)
+        user32.GetWindowRect(wintypes.HWND(janela), ctypes.byref(lugar))
+        if (
+            classe.value == "Chrome_WidgetWin_1"
+            and lugar.left < FORA / 2
+            and lugar.right - lugar.left > 400
+            and user32.IsWindowVisible(wintypes.HWND(janela))
+            and not user32.IsIconic(wintypes.HWND(janela))
+        ):
+            achadas.append(janela)
+        return True
+
+    user32.EnumWindows(olhar, 0)
+    return achadas[0] if achadas else None
+
+
+def _trazer_para_frente(janela):
+    """O Windows só obedece a quem está em uso, que é o app: o Chrome não consegue."""
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32")
+    user32.BringWindowToTop(wintypes.HWND(janela))
+    user32.SetForegroundWindow(wintypes.HWND(janela))
+
+
 class Visao:
     def __init__(self, endereco, pagina=None):
         """endereco: o debuggerAddress que o Chrome informou, ex. 127.0.0.1:9222."""
@@ -69,17 +109,11 @@ class Visao:
         self._quadro = None
         self.aberta = True
         self.visivel = None
+        self._transmitindo = False
         self._fila = queue.Queue()
         threading.Thread(target=self._receber, daemon=True).start()
         threading.Thread(target=self._trabalhar, daemon=True).start()
         self.enviar("Page.enable")
-        self.enviar(
-            "Page.startScreencast",
-            format="jpeg",
-            quality=75,
-            maxWidth=1600,
-            maxHeight=1000,
-        )
 
     # ---- conversa com o Chrome ----
 
@@ -146,6 +180,19 @@ class Visao:
         self.aberta = False
         self._fila.put((None, ()))
 
+    def transmitir(self, ligar):
+        """Liga a imagem só quando alguém está olhando para ela."""
+        if ligar == self._transmitindo:
+            return
+        self._transmitindo = ligar
+        if ligar:
+            self.enviar(
+                "Page.startScreencast", format="jpeg", quality=75, maxWidth=1600, maxHeight=1000
+            )
+        else:
+            self.enviar("Page.stopScreencast")
+            self._quadro = None
+
     def quadro_novo(self):
         """(jpeg, largura, altura) da página, ou None se nada mudou."""
         quadro, self._quadro = self._quadro, None
@@ -169,11 +216,14 @@ class Visao:
         if estado != "normal":  # só uma janela normal pode ser movida
             ajustar(windowState="normal")
         largura, altura = TAMANHO
+        chrome = _janela_escondida() if visivel else None
         ajustar(left=0 if visivel else FORA, top=0, width=largura, height=altura)
         self.visivel = visivel
         if visivel:
             ajustar(windowState="fullscreen")
             self.enviar("Page.bringToFront")
+            if chrome:
+                _trazer_para_frente(chrome)
 
     # ---- mouse e teclado, em pontos da página ----
 
@@ -204,6 +254,19 @@ class Visao:
             f"(e => e && e.tagName === 'SELECT' && !e.disabled ?"
             f" [[...e.options].map(o => o.text), e.selectedIndex] : null)"
             f"(document.elementFromPoint({x}, {y}))"
+        )
+
+    def ponteiro(self, x, y):
+        """Nome CSS do ponteiro que o Chrome mostraria neste ponto."""
+        return self._na_pagina(
+            "((x, y) => { const e = document.elementFromPoint(x, y); if (!e) return 'default';"
+            " const c = getComputedStyle(e).cursor; if (c !== 'auto') return c;"
+            " if (e.closest('a[href]')) return 'pointer';"
+            " const botoes = ['button', 'submit', 'reset', 'checkbox', 'radio', 'file',"
+            " 'image', 'range', 'color'];"
+            " return e.isContentEditable || e.tagName === 'TEXTAREA' ||"
+            " e.tagName === 'INPUT' && !botoes.includes(e.type) ? 'text' : 'default'; })"
+            f"({x}, {y})"
         )
 
     def escolher(self, x, y, indice):

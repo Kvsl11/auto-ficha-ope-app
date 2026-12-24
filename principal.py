@@ -146,6 +146,8 @@ def main():
     if config.EMPACOTADO:
         atualizador.limpar_sobras(sys.executable)
         if instalador.rodando_instalado():
+            if instalador.versao_instalada() != VERSAO:
+                instalador.renomear_atalhos(sys.executable)
             instalador.registrar_versao()
 
     rede.ativar_certificados_do_sistema()

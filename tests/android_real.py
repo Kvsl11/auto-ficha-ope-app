@@ -97,9 +97,10 @@ def main():
     tocar("girar")
     time.sleep(2)
     tocar("pausar")  # nessa hora o botão é Continuar
-    foto("7-executando")
     tocar("expandir")
-    time.sleep(1)
+    esperar("ficha_atual", "Ficha ")  # os dados da ficha, sem o portal
+    foto("7-executando")
+    time.sleep(1.5)
     foto("7b-registro")
     tocar("expandir")
     esperar("linha_cheia", "Sua vez    Fichas salvas: 2    Linhas: 2", 90)

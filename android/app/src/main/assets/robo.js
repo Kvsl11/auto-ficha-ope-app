@@ -40,6 +40,8 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
 
   function dizer(nivel, texto) { avisar("log", [nivel, texto]); }
   function mudar(novo) { estado = novo; avisar("estado", novo); }
+  function etapa(numero) { avisar("etapa", numero); }
+  function foco(legenda) { if (legenda) avisar("foco", legenda); }
   function contar() { avisar("contadores", [fichas, linhas]); }
   function achar(xpath) {
     return document.evaluate(xpath, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
@@ -92,7 +94,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
     if (f) f();
   }
 
-  async function clicar(xpath, segundos) {
+  async function clicar(xpath, segundos, legenda) {
     await esperar(function () {
       var e = achar(xpath);
       if (!e || e.disabled) return false;
@@ -100,9 +102,10 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
       e.click();
       return true;
     }, segundos);
+    foco(legenda);
   }
 
-  async function escrever(xpath, texto, segundos) {
+  async function escrever(xpath, texto, segundos, legenda) {
     await esperar(function () {
       var e = achar(xpath);
       if (!e || e.disabled) return false;
@@ -115,6 +118,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
       e.blur();
       return true;
     }, segundos);
+    foco(legenda);
   }
 
   function lerNumero(texto) {
@@ -167,11 +171,11 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
     if (!(marca && marca.checked)) caixa.click();
     await dormir(40);
     for (var i = 0; i < 3; i++) {
-      if (valores[i] !== null) await escrever(X.campos[i], String(valores[i]), 10);
+      if (valores[i] !== null) await escrever(X.campos[i], String(valores[i]), 10, NOMES[i] + " " + valores[i]);
     }
     await dormir(40);
     var antes = linha.textContent;
-    await clicar(X.alterar, 10);
+    await clicar(X.alterar, 10, "Alterar");
     // O portal leva um instante para redesenhar a linha.
     try {
       await esperar(function () {
@@ -242,6 +246,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
   async function conferirSaida(corrigidas, conteudo) {
     if (!aberta) return;
     var ficha = aberta; aberta = null;
+    etapa(3);
     try { await esperar(temFichas, 20); }
     catch (e) { if (e instanceof Tempo) return; throw e; }
     var saiu = true;
@@ -284,6 +289,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
   }
 
   async function processarFicha() {
+    etapa(0);
     if (fichaAberta()) dizer("info", "Continuando a ficha aberta...");
     else {
       dizer("info", "Abrindo a ficha " + (fichas + 1) + "...");
@@ -300,6 +306,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
     }
     try { await esperar(function () { return lerLinhas().length; }); }
     catch (e) { throw e instanceof Tempo ? new Falha("a tabela da ficha não carregou") : e; }
+    etapa(1);
     var inicio = Date.now();
     semResposta = false;
     await dormir(100);
@@ -324,11 +331,12 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
 
     await ponto();
     var conteudo = conteudoFicha();
-    try { await clicar(X.salvar, corrigidas ? 30 : 3); }
+    etapa(2);
+    try { await clicar(X.salvar, corrigidas ? 30 : 3, "Salvar"); }
     catch (e) {
       // Sem nada para preencher, o portal pode não liberar o Salvar.
       if (e instanceof Tempo && !corrigidas && achar(X.cancelar)) {
-        await clicar(X.cancelar);
+        await clicar(X.cancelar, 30, "Cancelar");
         dizer("info", "Nada para preencher nesta ficha.");
         await conferirSaida(corrigidas, conteudo);
         return;

@@ -71,17 +71,6 @@ NOMES = ("Fazenda", "Zona", "Talhão")
 COLUNAS = (4, 5, 6)
 
 
-# Os dois devolvem o centro do elemento na tela, para mostrar onde o robô agiu.
-_CENTRO = (
-    "const r = arguments[0].getBoundingClientRect();"
-    "const ponto = [r.left + r.width / 2, r.top + r.height / 2];"
-)
-JS_CENTRO = _CENTRO + "return ponto;"
-JS_CLICAR = (
-    "arguments[0].scrollIntoView();" + _CENTRO + "arguments[0].click(); return ponto;"
-)
-
-
 class Cancelado(Exception):
     """O usuário pediu para parar."""
 
@@ -226,9 +215,9 @@ class Automacao:
         """Posição em ETAPAS."""
         self._ao_evento("etapa", numero)
 
-    def _foco(self, ponto, legenda):
-        """Onde o robô acabou de agir, para a tela mostrar."""
-        self._ao_evento("foco", (*ponto, legenda))
+    def _foco(self, legenda):
+        """O que o robô acabou de escrever ou clicar, para a tela mostrar."""
+        self._ao_evento("foco", legenda)
 
     # ---- controle ----
 
@@ -280,9 +269,13 @@ class Automacao:
 
         def clicar(driver):
             elemento = driver.find_element(By.XPATH, xpath)
-            return driver.execute_script(JS_CLICAR, elemento)
+            driver.execute_script(
+                "arguments[0].scrollIntoView(); arguments[0].click();", elemento
+            )
+            return True
 
-        self._foco(self._esperar(clicar, segundos), legenda)
+        self._esperar(clicar, segundos)
+        self._foco(legenda)
 
     def _clicar_liberado(self, xpath, segundos=30, legenda=""):
         """Clique normal, só quando o botão está visível e habilitado."""
@@ -291,11 +284,11 @@ class Automacao:
             elemento = EC.element_to_be_clickable((By.XPATH, xpath))(driver)
             if not elemento:
                 return False
-            ponto = driver.execute_script(JS_CENTRO, elemento)
             elemento.click()
-            return ponto
+            return True
 
-        self._foco(self._esperar(clicar, segundos), legenda)
+        self._esperar(clicar, segundos)
+        self._foco(legenda)
 
     def _escrever(self, xpath, texto, segundos=30, legenda=""):
         def escrever(driver):
@@ -304,9 +297,10 @@ class Automacao:
                 return False
             campo.clear()
             campo.send_keys(texto)
-            return driver.execute_script(JS_CENTRO, campo)
+            return True
 
-        self._foco(self._esperar(escrever, segundos), legenda)
+        self._esperar(escrever, segundos)
+        self._foco(legenda)
 
     def _pagina_pronta(self):
         self._esperar(
@@ -514,7 +508,10 @@ class Automacao:
             botao = driver.find_element(
                 By.XPATH, f"{X_CORPO_LISTA}/tr[{indice + 1}]/td[12]//button"
             )
-            self._foco(driver.execute_script(JS_CLICAR, botao), "Abrir ficha")
+            driver.execute_script(
+                "arguments[0].scrollIntoView(); arguments[0].click();", botao
+            )
+            self._foco("Abrir ficha")
             return lista[indice], indice, lista.count(lista[indice])
 
         return self._esperar(abrir)

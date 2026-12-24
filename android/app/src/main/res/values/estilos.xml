@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app">Auto Ficha OPE</string>
+    <string name="app">Autofix OPE</string>
     <color name="fundo">#FFFFFF</color>
     <color name="painel">#F3F7F6</color>
     <color name="caixa">#FFFFFF</color>
@@ -89,6 +89,13 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:includeFontPadding">false</item>
         <item name="android:maxLines">1</item>
+    </style>
+    <style name="Etapa">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">38dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:drawablePadding">12dp</item>
+        <item name="android:textSize">16sp</item>
     </style>
     <style name="Legenda">
         <item name="android:layout_width">match_parent</item>
