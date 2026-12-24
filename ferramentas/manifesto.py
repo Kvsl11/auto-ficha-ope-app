@@ -15,8 +15,6 @@ from autoficha import VERSAO  # noqa: E402
 OBRIGATORIOS = ("AutoFichaOPE.exe", "AutoFichaOPE-linux")
 PROGRAMAS = (
     *OBRIGATORIOS,
-    "AutoFichaOPE-mac-arm64",
-    "AutoFichaOPE-mac-intel",
     "AutoFichaOPE-android.apk",
 )
 
@@ -24,7 +22,7 @@ pasta = Path(sys.argv[1])
 arquivos = {}
 for nome in PROGRAMAS:
     if nome not in OBRIGATORIOS and not (pasta / nome).exists():
-        continue  # Mac e Android podem ser acrescentados ao release mais tarde
+        continue  # o APK desta versão pode não ter sido gerado
     dados = (pasta / nome).read_bytes()
     arquivos[nome] = {"sha256": hashlib.sha256(dados).hexdigest(), "tamanho": len(dados)}
 

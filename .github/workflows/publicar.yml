@@ -24,21 +24,6 @@ jobs:
       sistema: ${{ matrix.sistema }}
       arquivo: ${{ matrix.arquivo }}
 
-  # Fica separado porque o GitHub às vezes não tem máquinas Mac livres, e isso
-  # não pode atrasar a atualização do Windows e do Linux.
-  mac:
-    name: ${{ matrix.arquivo }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { sistema: macos-15, arquivo: AutoFichaOPE-mac-arm64 }
-          - { sistema: macos-15-intel, arquivo: AutoFichaOPE-mac-intel }
-    uses: ./.github/workflows/gerar.yml
-    with:
-      sistema: ${{ matrix.sistema }}
-      arquivo: ${{ matrix.arquivo }}
-
   android:
     name: AutoFichaOPE-android.apk
     runs-on: ubuntu-latest
@@ -134,41 +119,3 @@ jobs:
           gh release create "v$versao" --draft --title "Versão $versao" \
             --generate-notes --target "$GITHUB_SHA" saida/*
           gh release edit "v$versao" --draft=false --latest
-
-  # Acrescenta ao release da mesma versão os programas de Mac e Android prontos.
-  # Se o GitHub não tinha máquina, use "Re-run failed jobs" mais tarde.
-  acrescentar:
-    needs: [publicar, mac, android]
-    if: always() && needs.publicar.result == 'success'
-    runs-on: ubuntu-latest
-    concurrency: release
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: AutoFichaOPE-*
-          path: prontos
-          merge-multiple: true
-      - run: |
-          versao=$(python3 -c "from autoficha import VERSAO; print(VERSAO)")
-          mkdir -p prontos saida
-          gh release download "v$versao" --dir saida
-          novos=()
-          for arquivo in prontos/*; do
-            nome=$(basename "$arquivo")
-            if [ -f "$arquivo" ] && [ ! -e "saida/$nome" ]; then
-              cp "$arquivo" saida/
-              novos+=("saida/$nome")
-            fi
-          done
-          if [ ${#novos[@]} -eq 0 ]; then
-            echo "::notice::Nada para acrescentar."
-            exit 0
-          fi
-          python3 ferramentas/manifesto.py saida
-          gh release upload "v$versao" "${novos[@]}"
-          gh release upload "v$versao" saida/versao.json --clobber

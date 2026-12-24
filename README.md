@@ -11,16 +11,12 @@ Na página [Releases](../../releases/latest):
 | --- | --- |
 | Windows 10 ou 11 | `AutoFichaOPE.exe` |
 | Linux (64 bits) | `AutoFichaOPE-linux.tar.gz` |
-| Mac com chip Apple | `AutoFichaOPE-mac-arm64.zip` |
-| Mac com chip Intel | `AutoFichaOPE-mac-intel.zip` |
 | Android 8 ou mais novo | `AutoFichaOPE-android.apk` |
 
 Extraia, se vier compactado, e abra. Na primeira vez ele se instala sozinho. O programa
 não tem assinatura digital, então o sistema pode pedir confirmação:
 
 - **Windows:** Mais informações > Executar assim mesmo.
-- **Mac:** tente abrir uma vez, depois Ajustes do Sistema > Privacidade e Segurança >
-  Abrir Mesmo Assim.
 
 Os arquivos sem extensão no release são usados pela atualização automática.
 
@@ -30,7 +26,7 @@ Os arquivos sem extensão no release são usados pela atualização automática.
 2. Aumente o número em `autoficha/__init__.py`, por exemplo de `5.0.0` para `5.0.1`.
 3. Envie para a branch `main`.
 
-O GitHub testa, gera os programas dos três sistemas e publica. Se algum teste falhar, nada é publicado.
+O GitHub testa, gera os programas de Windows, Linux e Android e publica. Se algum teste falhar, nada é publicado.
 Cada máquina procura versões novas ao abrir o app e a cada 30 minutos, baixa em
 segundo plano e testa o arquivo antes de trocar. Uma execução em andamento nunca é
 interrompida: a versão nova entra em uso quando o app é reaberto.
@@ -86,10 +82,9 @@ normalmente. Teste em uma máquina antes de publicar para todas.
 
 - Windows: `%LOCALAPPDATA%\AutoFichaOPE`
 - Linux: `~/.local/share/AutoFichaOPE`
-- Mac: `~/Library/Application Support/AutoFichaOPE`
 
 Ali ficam o programa e o log (`autoficha.log`). A senha é criptografada pelo Windows ou
-guardada no chaveiro do Mac e do Linux. Para desinstalar, feche o app e apague a pasta e
+guardada no chaveiro do Linux. Para desinstalar, feche o app e apague a pasta e
 os atalhos.
 
 ## Site
