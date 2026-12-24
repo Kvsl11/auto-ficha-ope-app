@@ -63,7 +63,7 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
   }
 
   /*
-   * Ponto seguro: aqui o robô obedece Assumir controle e Parar. Enquanto a
+   * Ponto seguro: aqui o robô obedece Assumir controle e Encerrar. Enquanto a
    * pessoa está no controle ela pode ter mudado de tela, então ao voltar o robô
    * recomeça olhando onde o portal está (ver percorrer).
    */
@@ -410,14 +410,14 @@ window.roboAutoFicha = window.roboAutoFicha || (function () {
       catch (e) {
         if (e instanceof Retomar) continue;
         if (!(e instanceof Tempo)) throw e;
-        dizer("aviso", "Nenhuma ficha pendente na lista. Ajuste o filtro no portal e toque em Continuar, ou toque em Parar.");
+        dizer("aviso", "Nenhuma ficha pendente na lista. Ajuste o filtro no portal e toque em Continuar, ou toque em Encerrar.");
         await aguardarUsuario();
         continue;
       }
       try {
         if (!fichaAberta() && escolher(lerLista()) < 0) {
           if (await proximaPagina()) continue;
-          dizer("aviso", "As fichas que restam na lista já foram preenchidas. Ajuste o filtro no portal e toque em Continuar, ou toque em Parar.");
+          dizer("aviso", "As fichas que restam na lista já foram preenchidas. Ajuste o filtro no portal e toque em Continuar, ou toque em Encerrar.");
           await aguardarUsuario();
           continue;
         }

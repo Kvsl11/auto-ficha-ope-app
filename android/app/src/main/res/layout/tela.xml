@@ -150,7 +150,7 @@
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="8dp">
             <Button android:id="@+id/pausar" style="@style/Botao" android:layout_width="0dp" android:layout_height="54dp" android:layout_weight="1"/>
             <Button android:id="@+id/parar" style="@style/Botao" android:layout_width="wrap_content" android:layout_height="54dp"
-                android:layout_marginStart="8dp" android:background="@drawable/botao_parar" android:textColor="@color/coral" android:text="Parar"/>
+                android:layout_marginStart="8dp" android:background="@drawable/botao_parar" android:textColor="@color/coral" android:text="Encerrar"/>
             <ImageButton android:id="@+id/girar" style="@style/Icone" android:src="@drawable/girar" android:contentDescription="Girar a tela" android:visibility="gone"/>
             <ImageButton android:id="@+id/expandir" style="@style/Icone" android:src="@drawable/expandir" android:contentDescription="Portal em tela cheia"/>
         </LinearLayout>

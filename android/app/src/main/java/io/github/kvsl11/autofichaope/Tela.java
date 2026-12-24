@@ -172,8 +172,8 @@ public class Tela extends Activity implements Vigia.Ouvinte {
         if (cheia) telaCheia(false);
         else if (estado.equals("ocioso")) super.onBackPressed();
         else new AlertDialog.Builder(this)
-                .setMessage("Parar o preenchimento das fichas?")
-                .setPositiveButton("Parar", (d, b) -> encerrar("Execução encerrada."))
+                .setMessage("Encerrar o preenchimento e fechar o portal?")
+                .setPositiveButton("Encerrar", (d, b) -> encerrar("Execução encerrada."))
                 .setNegativeButton("Continuar", null)
                 .show();
     }

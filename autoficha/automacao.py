@@ -223,7 +223,7 @@ class Automacao:
 
     def _mudar_estado(self, estado):
         if self._parar.is_set() and estado != OCIOSO:
-            return  # depois de Parar, o único próximo estado é ocioso
+            return  # depois de Encerrar, o único próximo estado é ocioso
         self.estado = estado
         self._ao_evento("estado", estado)
 
@@ -241,7 +241,7 @@ class Automacao:
     # ---- controle ----
 
     def _ponto(self):
-        """Ponto seguro: aqui o robô obedece Pausar e Parar."""
+        """Ponto seguro: aqui o robô obedece Pausar e Encerrar."""
         if self._parar.is_set():
             raise Cancelado
         if not self._liberado.is_set():
@@ -253,7 +253,7 @@ class Automacao:
 
     def _aguardar_usuario(self):
         self._liberado.clear()
-        # Um Parar que chegou antes do clear() não pode ficar preso aqui.
+        # Um Encerrar que chegou antes do clear() não pode ficar preso aqui.
         if not self._parar.is_set():
             self._mudar_estado(AGUARDANDO)
             self._liberado.wait()
@@ -450,7 +450,7 @@ class Automacao:
                 self._dizer(
                     "aviso",
                     "Nenhuma ficha pendente na lista. Ajuste o filtro no portal e "
-                    "clique em Continuar, ou clique em Parar.",
+                    "clique em Continuar, ou clique em Encerrar.",
                 )
                 self._aguardar_usuario()
                 continue
@@ -462,7 +462,7 @@ class Automacao:
                     self._dizer(
                         "aviso",
                         "As fichas que restam na lista já foram preenchidas. Ajuste o "
-                        "filtro no portal e clique em Continuar, ou clique em Parar.",
+                        "filtro no portal e clique em Continuar, ou clique em Encerrar.",
                     )
                     self._aguardar_usuario()
                     continue

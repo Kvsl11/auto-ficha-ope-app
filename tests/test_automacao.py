@@ -159,6 +159,7 @@ def test_pausar_congela_e_continuar_usa_valores_novos(executar):
     antes = (e.robo.fichas, e.robo.linhas)
     time.sleep(1.5)
     assert (e.robo.fichas, e.robo.linhas) == antes
+    assert e.robo.ativo and e.driver.title is not None  # o Chrome continua aberto
     e.robo.continuar(Dados(fazenda="55"))
     e.ate(automacao.AGUARDANDO)
     assert e.salvas()[1][0][0] == 55

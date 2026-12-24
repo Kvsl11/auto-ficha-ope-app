@@ -48,13 +48,13 @@ ESTADOS = {
     automacao.EXECUTANDO: ("Preenchendo as fichas", VERDE),
     automacao.PAUSADO: ("Pausado", SOL),
     automacao.AGUARDANDO: ("Sua vez", SOL),
-    automacao.PARANDO: ("Parando", CORAL),
+    automacao.PARANDO: ("Encerrando", CORAL),
 }
 DETALHES = {
     automacao.OCIOSO: "Preencha os dados ao lado e clique em Iniciar.",
     automacao.ABRINDO: "Entrando com o seu acesso.",
     automacao.EXECUTANDO: "Para pausar, tecle Esc.",
-    automacao.PAUSADO: "Mude os valores se quiser e clique em Continuar.",
+    automacao.PAUSADO: "O Chrome continua aberto. Mude os valores se quiser e clique em Continuar.",
     automacao.PARANDO: "Fechando o Chrome.",
 }
 
@@ -234,7 +234,7 @@ class Janela(ctk.CTk):
         self.botao_principal.pack(side="left", fill="x", expand=True)
         self.botao_parar = ctk.CTkButton(
             botoes,
-            text="Parar",
+            text="Encerrar",
             width=104,
             height=50,
             corner_radius=12,
@@ -369,7 +369,7 @@ class Janela(ctk.CTk):
         botoes = ctk.CTkFrame(topo, fg_color="transparent", width=1, height=1)
         botoes.pack(side="right", padx=(10, 0))
         # Só existem com a tela ampliada, quando o painel da esquerda some.
-        self.botao_parar_topo = self._botao(botoes, "Parar", self.robo.parar, CORAL_CLARO, CORAL)
+        self.botao_parar_topo = self._botao(botoes, "Encerrar", self.robo.parar, CORAL_CLARO, CORAL)
         self.botao_continuar_topo = self._botao(
             botoes, "Continuar", self._continuar, VERDE, "white"
         )
@@ -612,7 +612,7 @@ class Janela(ctk.CTk):
         self._botao(corpo, "Segundo plano", self._alternar_chrome).pack(
             side="left", padx=(8, 0)
         )
-        self._botao(corpo, "Parar", self.robo.parar, CORAL_CLARO, CORAL).pack(
+        self._botao(corpo, "Encerrar", self.robo.parar, CORAL_CLARO, CORAL).pack(
             side="left", padx=(8, 12)
         )
         barra.update_idletasks()
